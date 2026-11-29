@@ -109,3 +109,30 @@ Item 2: build by carrying SBM-6's reviewed, green fix and its AC1 to AC3 tests, 
 - Numbered criteria written by a person: AC1 to AC3 and the set-up-only rule, the person's answer to SBM-Q25, in the card's description.
 - Design and roadmap committed on `card/SBM-13`: sections "Design" and "Roadmap" above (41ca16d), and this section.
 - Helper with fresh context read the design: **gap**, not met. This session (a workflow subagent) has no tool to start a helper, as in SBM-6's sessions. What stands in for it: the design is SBM-6's, which SBM-6's blind reviewer read three times, all findings resolved there (`docs/cards/SBM-6.md`, "Design review", branch `card/SBM-6`); the only change here is removing the AC4 check, which takes code out and adds none. The blind reviewer at Review reads the built change with fresh context.
+
+## Test design, the card lead, 2026-11-29
+
+### What I did
+
+- Committed `workflow-app/src/test/java/com/example/salesbatch/workflow/RunOrderAcceptanceTest.java` (7ce5c31) before any build: SBM-6's file at e671d97 with `AC4_existingTestStepsAndAssertionsAreUnchanged`, the `Fingerprints` class and their four imports removed, and the class comment naming SBM-13 and SBM-Q25. `git diff --no-index` against SBM-6's file: 3 lines added (the comment, a section heading), 173 removed, nothing else changed. No test resource carried (`SBM-6-existing-test-methods.txt` is not on this branch).
+- Draft pull request #10, linked on the card: https://github.com/pratapsuraj/java-poc1.8/pull/10
+
+### Criteria and their tests
+
+| Criterion | Test | Before the fix |
+|---|---|---|
+| AC1 reverse alphabetical, fresh temp folder | `AC1_javaTestsPassInReverseAlphabeticalOrderFromAFreshTempFolder` | passes (kept behaviour; `WorkflowServerTest` runs first in reverse order and sets `report.dir` JVM-wide, Assess's `main-reverse.log`). Its sensitivity comes through AC2, which runs the same child JVM in risky orders |
+| AC2 random, three seeds, fresh temp folders | `AC2_javaTestsPassInRandomOrderForThreeSeedsFromFreshTempFolders` | fails: seeds 2, 3, 6 chosen; seed 2 order starts with `DataControllerTest`, `SalesBatchProcessTest.approvedBatchIsPublished` cannot find `report-20261113.csv` |
+| AC3 pipeline in no fixed order | `AC3_pipelineRunsTheJavaTestsInNoFixedOrder` | fails: `ci.yml` runs `-Dsurefire.runOrder=alphabetical` |
+| Existing test classes change set-up and clean-up only | no automated test in this slice (the frozen list is SBM-14's, SBM-Q25 item 3); checked at Build by `git diff main` on the four classes and by review | n/a |
+
+### Proof
+
+- Local, main's code with the new test (`mvn -B test -pl workflow-app -am -DfailIfNoTests=false -Dtest=RunOrderAcceptanceTest`, fresh temp folder): 3 run, AC2 and AC3 fail, AC1 passes. Log `C:\Work\javapoc1.8-programme\.prime\tmp\SBM-13\td-before-fix.log`.
+- Pipeline on 7ce5c31, run 46278053709 (https://github.com/pratapsuraj/java-poc1.8/actions/runs/46278053709): job `java` fails with 44 run in `workflow-app`, 2 failures, AC2 and AC3 (each also failing its two reruns); every other test passes. `sbm7-acceptance` fails at its packaging step for the same two tests, and `ac4` (which needs every existing test to pass) fails after it; `ui` and `acceptance` pass. Log of the java job: `td-pipeline-java.log` beside the one above.
+
+### Exit criteria
+
+- Every criterion has an acceptance test whose name starts with its number: AC1 to AC3 yes; the set-up-only rule is unnumbered and is checked at Build and Review (above).
+- Tests committed before any build, draft pull request linked: 7ce5c31, pull request #10.
+- Pipeline on that commit shows the new tests failing: run 46278053709, AC2 and AC3 fail; AC1 passes before the fix by design (kept behaviour).
