@@ -136,3 +136,30 @@ Item 2: build by carrying SBM-6's reviewed, green fix and its AC1 to AC3 tests, 
 - Every criterion has an acceptance test whose name starts with its number: AC1 to AC3 yes; the set-up-only rule is unnumbered and is checked at Build and Review (above).
 - Tests committed before any build, draft pull request linked: 7ce5c31, pull request #10.
 - Pipeline on that commit shows the new tests failing: run 46278053709, AC2 and AC3 fail; AC1 passes before the fix by design (kept behaviour).
+
+## Build, the card lead, 2026-11-29
+
+### What I did
+
+- e30a652: carried from `card/SBM-6` (e671d97), unchanged: `TestInfraConfig.java`, `BatchControllerTest.java`, `BatchControllerUploadTest.java`, `SalesBatchProcessTest.java`, `WorkflowServerTest.java`, `.github/scripts/java_run_order.py`; `ci.yml`'s `java` job (random order, log kept, run-order and no-retry step) and `sbm7-acceptance` (random order). SBM-6's edit to the comment about SBM-2's old script was not carried; that script stays.
+- 7674d0b: SBM-7's `AC4_existing_tests_unchanged_and_versions_unchanged.sh` trimmed as on SBM-6 (SBM-Q25 item 3): the file-level check is gone, the Java 8 and EMR 5.36 checks stay, and the comment names SBM-13, SBM-Q25 and SBM-14 instead of SBM-6's AC4 test. Run locally: `ok AC4 Java 8 and EMR 5.36 versions unchanged`.
+- Correction to Assess: five existing test files change, not four. `TestInfraConfig.java` already existed on main and gains the report-folder beans.
+
+### Proof
+
+| Criterion | Test | Result |
+|---|---|---|
+| AC1 | `AC1_javaTestsPassInReverseAlphabeticalOrderFromAFreshTempFolder` | passes, pipeline and local |
+| AC2 | `AC2_javaTestsPassInRandomOrderForThreeSeedsFromFreshTempFolders` (seeds 2, 3, 6) | passes, pipeline and local; failed on 7ce5c31 before the fix |
+| AC3 | `AC3_pipelineRunsTheJavaTestsInNoFixedOrder` | passes; the pipeline itself ran in random order and is green |
+| Set-up and clean-up only | `git diff main` of the five existing test files | only `@BeforeClass`/`@Before` set-up blocks, imports and a field change; no `@Test` method touched. SBM-7's file-level guard is trimmed by the person's answer; review guards the rest until SBM-14 |
+
+- Pipeline on 7674d0b, run 46278940466 (https://github.com/pratapsuraj/java-poc1.8/actions/runs/46278940466): every job passes (`java`, `sbm7-acceptance`, `ac4`, `ui`, `acceptance`). `java`: common 33/0/0, spark-job 7 run 2 skipped (HBase), workflow-app 44/0/0 (41 existing plus 3 new), BUILD SUCCESS; the run-order step prints the order and "Tests that passed only on a retry: None". Log `C:\Work\javapoc1.8-programme\.prime\tmp\SBM-13\build-pipeline-java.log`.
+- Local, `mvn -B clean test -Dsurefire.runOrder=random`, fresh temp folder: same counts, BUILD SUCCESS (`build-full-random.log`). Assess's failing pair (`WebConfigTest` then `SalesBatchProcessTest`, fresh temp folder): 10/0/0 (`build-pair.log`).
+- Sensitivity: the acceptance tests were run on main's code with the fix absent (Test design, 7ce5c31, run 46278053709): AC2 fails with the report not found, AC3 fails on `runOrder=alphabetical`. Removing the fix is exactly that state, so no separate copy was needed.
+- Existing tests unchanged in behaviour: 81 existing tests run as at baseline (79 pass, 2 skipped), now in random order.
+
+### Exit criteria
+
+- Pipeline on the latest commit passes, acceptance tests unchanged since 7ce5c31: yes for 7674d0b; this card-file commit's run is read before the move (below).
+- Pull request ready for review: #10.
