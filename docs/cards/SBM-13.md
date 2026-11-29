@@ -87,3 +87,8 @@ Build:
 ### Design review
 
 Gap: this session has no tool to start a helper with fresh context (as in SBM-6's sessions). The design is SBM-6's, which the blind reviewer read three times; its findings were all on AC4 and the retry step, and the last two reviews of the rest found nothing.
+
+### Checkpoint
+
+- Asked SBM-Q25 (criteria, carry SBM-6's fix, SBM-7's test-file check), defaults as in Assess's decisions. The card waits in Plan.
+- Next, after the answer: copy the criteria word for word into the card's description, move to Ready for test design, then Test design per roadmap steps 1 and 2.
