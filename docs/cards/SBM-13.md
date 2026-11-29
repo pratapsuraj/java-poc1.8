@@ -55,3 +55,35 @@ One slice a person can try: "the Java tests pass in any order on a clean machine
 - Application folder and its test command: above.
 - Tests passing before the change: 79 of 81, 2 skipped, 0 failed.
 - One slice: yes, and a person agreed the split.
+
+## Plan, the card lead, 2026-11-29
+
+### Design
+
+SBM-6's design, unchanged for this part (`docs/cards/SBM-6.md`, "Design" and "Design review", branch `card/SBM-6`): the test Spring context owns a new empty report folder (`TestInfraConfig` beans `testReportDir` and `publishDelegate`), the test classes drop the JVM-wide `report.dir` set-up, `SalesBatchProcessTest` empties the context's folder before each test, and the pipeline runs the tests in random order with a step that prints the order and fails on any test that passed only on a retry. The blind reviewer read it clean twice and the pipeline ran it green (run 46223247716). What this slice changes from it:
+
+1. `RunOrderAcceptanceTest` without AC4: no `AC4_existingTestStepsAndAssertionsAreUnchanged`, no `Fingerprints` class, no `SBM-6-existing-test-methods.txt`. AC1 to AC3 and their helpers (child JVM, manifest-only classpath jar, risky-seed choice) as on `card/SBM-6` at e671d97.
+2. SBM-7's `AC4_existing_tests_unchanged_and_versions_unchanged.sh`: trimmed as on SBM-6 (b7d6da3) if the person agrees (question item 3), its comment changed so it no longer names SBM-6's AC4 test.
+3. SBM-2's old AC3 script stays (not run by the pipeline; deleting it is not this slice's).
+
+### Roadmap
+
+Test design:
+1. Commit `workflow-app/src/test/java/com/example/salesbatch/workflow/RunOrderAcceptanceTest.java` (AC1 to AC3, from `card/SBM-6` with the AC4 parts removed) before any build. Open the draft pull request and link it.
+2. Pipeline on that commit: AC2 fails (an order that starts the Spring classes with `WebConfigTest` or `DataControllerTest`, `NoSuchFileException`) and AC3 fails (`runOrder=alphabetical` in `ci.yml`). AC1 passes before the fix (kept behaviour: `WorkflowServerTest` runs first in reverse order, Assess's `main-reverse.log`); its sensitivity comes through AC2.
+
+Build:
+3. Take from `card/SBM-6`: `TestInfraConfig.java`, `BatchControllerTest.java`, `BatchControllerUploadTest.java`, `SalesBatchProcessTest.java`, `WorkflowServerTest.java`, `.github/scripts/java_run_order.py`; `ci.yml`'s `java` and `sbm7-acceptance` changes (without SBM-6's note about deleting SBM-2's script).
+4. Item 3's answer on SBM-7's check, own commit.
+5. Local: Assess's failing pair passes; `RunOrderAcceptanceTest` passes; full `mvn -B clean test -Dsurefire.runOrder=random` in a new temp folder: 81 existing tests plus 3 new, 2 HBase skipped.
+6. Sensitivity: remove the `publishDelegate` bean and restore the `@BeforeClass` blocks, AC2 fails; put `runOrder=alphabetical` back, AC3 fails.
+7. Set-up-only rule: `git diff main -- '*/src/test/*'` shows no change inside an existing `@Test` method.
+8. Push; pipeline green; pull request ready.
+
+### Decisions I took
+
+- Carry the files from `card/SBM-6` rather than redesign: they are reviewed and green, and the split asked only for the AC4 check to go (SA-3).
+
+### Design review
+
+Gap: this session has no tool to start a helper with fresh context (as in SBM-6's sessions). The design is SBM-6's, which the blind reviewer read three times; its findings were all on AC4 and the retry step, and the last two reviews of the rest found nothing.
