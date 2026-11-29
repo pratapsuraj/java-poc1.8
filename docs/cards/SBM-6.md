@@ -351,3 +351,45 @@ Pipeline run 46171080862 on e57a932 (https://github.com/pratapsuraj/java-poc1.8/
 - The pipeline on the latest commit passes: run 46171080862 on e57a932 is green. The card-file commit after it changes docs only. Acceptance tests: AC2 changed how it picks its seeds (recorded above). AC1, AC3, AC4 and the AC4 resource are unchanged.
 - The pull request is ready for review: PR #8 is ready and mergeable.
 - Second verifier and fresh-context helper: this session has no way to start a subagent, so neither ran (the same gap as before).
+
+## Verify (second), Verify, 2026-11-29
+
+Verdict: **SEND BACK to Build** (Ready to build). The fix holds and AC2 now notices it being removed, but `main` moved again: card SBM-7 was merged (fef951a, 2026-11-29 02:33 UTC), after the last pipeline run, and its new job runs the Java tests with `-Dsurefire.runOrder=alphabetical`. Merged with today's `main`, AC3's own test fails.
+
+Source-blind: I read the pipeline, the test classes, the build files, `ci.yml` and the card file; not the change's source. Scratch: `C:\Work\javapoc1.8-programme\.prime\tmp\SBM-6\` (`v2-*`).
+
+### The pipeline on the pull request's head
+
+PR #8 head c2554fe. Run 46172142272 (https://github.com/pratapsuraj/java-poc1.8/actions/runs/46172142272), 2026-11-28 17:45 UTC, on the merge with `main` as it was then (0ba05f1): all four jobs green. Java `common` 33/0/0, `spark-job` 7/0/2 skipped, `workflow-app` 45/0/0; `RunOrderAcceptanceTest` 4 of 4 in 420 s, AC2 seeds [2, 3, 6]; "Tests that passed only on a retry: None." (`v2-run-46172142272-java.log`). Red run before the fix: 45995634424 (https://github.com/pratapsuraj/java-poc1.8/actions/runs/45995634424) on d13a17e, AC2 and AC3 failed.
+
+That run predates SBM-7's merge, so it does not show what merging PR #8 would give. GitHub still reports the PR as mergeable (no text conflict).
+
+### The merge with today's main (local, `v2-head` = c2554fe merged into fef951a, d34d6c6, not pushed)
+
+| Criterion | Test | Red run 45995634424 | Run 46172142272 (old main) | Merged with fef951a, local | Sensitivity on the merge |
+|---|---|---|---|---|---|
+| AC1 | `AC1_javaTestsPassInReverseAlphabeticalOrderFromAFreshTempFolder` | pass (kept) | pass | pass | survives fix removal (known: reverse order runs `WorkflowServerTest` first; AC2 is the guard) |
+| AC2 | `AC2_javaTestsPassInRandomOrderForThreeSeedsFromFreshTempFolders` | fail | pass | pass, seeds [2, 3, 6] | **killed**: fails with the fix's five test files taken from `main` |
+| AC3 | `AC3_pipelineRunsTheJavaTestsInNoFixedOrder` | fail | pass | **fail**: `AC3 a fixed run order is still set in ci.yml expected:<[random]> but was:<[alphabetical]>` (`RunOrderAcceptanceTest.java:134`) | fails with `alphabetical` and with the flag dropped (but already red without an edit) |
+| AC4 | `AC4_existingTestStepsAndAssertionsAreUnchanged` | pass (kept) | pass | pass | killed: changed assertion in `workflow-app` and in `common` |
+
+Logs: `v2-sens-out/summary.txt`, `m0-no-edit.log` (the AC3 failure, no edit), `m1-fix-reverted.log`, `m2*`, `m3*`, `m4*`; script `v2-verify.sh`.
+
+The cause: SBM-7's job `Build the shaded jars` runs `mvn -B package -Dsurefire.rerunFailingTestsCount=2 -Dsurefire.runOrder=alphabetical` (`ci.yml` line 129 on the merge). AC3's test checks every `runOrder` in `ci.yml`, so it sees it. It is also what AC3 says: the person's answer to SBM-Q8 was that the pipeline drops the fixed alphabetical order and runs in random order, and after the merge one job of the pipeline runs every Java test in a fixed order again.
+
+### Side-by-side
+
+Not repeated this time: stopped once AC3 failed on the merge, since the next Verify must run it on the new head anyway. The last one (Verify, 2026-11-28, `verify-sbs/summary.txt`) found one group, "main fails in some orders, head passes", which is the card's purpose.
+
+### Finding, for Build
+
+Merge `main` (fef951a) into `card/SBM-6`. Then the pipeline must run the Java tests in no fixed order in SBM-7's packaging job too: change its `-Dsurefire.runOrder=alphabetical` to `random` (the person already decided the pipeline runs in random order, SBM-Q8, so no question is needed; SBM-7's jar checks do not depend on test order). Reproduce: in a clone at c2554fe, `git merge origin/main`, then `mvn -B test -pl workflow-app -am -DfailIfNoTests=false -Dtest=RunOrderAcceptanceTest#AC3*`: fails. After the change, push so the pipeline runs on the merged head.
+
+### Second verifier
+
+The workflow asks for two. This session has no way to start a subagent, so none ran (same gap as both earlier Verify and Build passes). The send-back does not depend on it.
+
+### Exit criteria
+
+- Every criterion's test passed in the pipeline on the latest commit: yes for run 46172142272 on c2554fe, but against the old `main`; merged with today's `main`, AC3 fails.
+- The evidence lists criterion, test, run and result, and links the red run: the table above.
