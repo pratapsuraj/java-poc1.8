@@ -69,3 +69,12 @@ Order with SBM-13: independent branches from `main`. If this card does not touch
 | One slice a person can try, or a person agreed its slices | One slice (above); the split that made it was a person's. |
 
 Standing answers used: SA-2 (existing tests stay unchanged: this card's whole subject), SA-3 (tool choice and the change-readiness gap recorded here, not asked).
+
+## Plan, the card lead, 2026-11-29
+
+Question SBM-Q26 asked on the card (criteria, how a person agrees, UI spec tests), defaults from "Decisions for Plan" above; the card waits in Plan. Assess items 1 and 4 are folded into the proposed criteria and the design; they are not asked separately.
+
+### Checkpoint
+
+- Learned: the frozen-list check exists only on `card/SBM-6`; `main` guards existing tests with SBM-7's file-level script, which SBM-13 trims. A method-level base-against-head check passes every past card and sees the edits the line-334 matcher missed (probe in `.prime/tmp/SBM-14/`).
+- Next, after the answer: copy the criteria onto the card's description word for word; write the design and a roadmap of five steps or fewer here (check as a script in `.github/acceptance/SBM-14/`, a step in the `acceptance` job, agreement read from the pull request); fresh-context helper reads it; then Test design.
