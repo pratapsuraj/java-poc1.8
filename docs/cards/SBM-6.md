@@ -393,3 +393,32 @@ The workflow asks for two. This session has no way to start a subagent, so none 
 
 - Every criterion's test passed in the pipeline on the latest commit: yes for run 46172142272 on c2554fe, but against the old `main`; merged with today's `main`, AC3 fails.
 - The evidence lists criterion, test, run and result, and links the red run: the table above.
+
+## Build (after second Verify), the card lead, 2026-11-29
+
+Verify's finding: card SBM-7 (merged to `main` as fef951a) added a pipeline job that runs the Java tests with `-Dsurefire.runOrder=alphabetical`, so after a merge with `main` AC3 fails.
+
+What I did:
+- 5534545: merged `main` (fef951a) into `card/SBM-6`, no conflict.
+- 2ca82c7: `ci.yml`, SBM-7's job `sbm7-acceptance`, step `Build the shaded jars`: `runOrder=alphabetical` becomes `runOrder=random`, retries kept at 2. Applies the person's answer to SBM-Q8 (the pipeline runs in random order), so no question. SBM-7's jar checks do not depend on test order (its AC1 to AC3 pass on this run).
+- Acceptance tests and the AC4 resource unchanged since e57a932 (`git diff --stat e57a932 HEAD` on them is empty).
+
+Checks: locally `RunOrderAcceptanceTest#AC3*` passes on 2ca82c7 (`.prime/tmp/SBM-6/b3-ac3.log`); it failed on the merge without the edit (Verify, `m0-no-edit.log`), which is its sensitivity check. SBM-2's AC1 and AC2 scripts pass locally.
+
+Pipeline run 46221027089 on 2ca82c7 (https://github.com/pratapsuraj/java-poc1.8/actions/runs/46221027089): `java`, `ui`, `acceptance`, `ac4` green. Java `common` 33/0/0, `spark-job` 7/0/2 skipped, `workflow-app` 45/0/0; `RunOrderAcceptanceTest` 4 of 4 in 420 s, AC2 seeds [2, 3, 6]. `sbm7-acceptance`: tests 33/0/0, 7/0/2, 45/0/0 in random order, BUILD SUCCESS, its AC1 to AC3 pass, **its AC4 fails**. Logs: `.prime/tmp/SBM-6/pipeline-46221027089-java.log`, `pipeline-46221027089-sbm7.log`.
+
+### Gap: card SBM-7's "no existing test file changed" check
+
+SBM-7's `.github/acceptance/SBM-7/AC4_existing_tests_unchanged_and_versions_unchanged.sh` fails any pull request that modifies a file under `*/src/test/*` against `main`. Now on `main`, it runs on every pull request. This card changes the set-up code of five existing test files (`BatchControllerTest`, `BatchControllerUploadTest`, `SalesBatchProcessTest`, `TestInfraConfig`, `WorkflowServerTest`), which the person allowed for this card (SBM-Q8). So the job is red whatever this card does, the same conflict as SBM-2's check had (SBM-Q9). This card's own AC4 test still fails the build if any existing test method's steps or assertions change (method fingerprints, 67 methods).
+
+Changing another card's acceptance check is a person's decision, so the card is parked in Build with one question. Proposed default: in its own commit on this branch, drop only the file-level part of SBM-7's AC4 script, keeping its Java 8 and EMR 5.36 version checks; then push and confirm all five jobs green. Alternative: keep the check and merge with that one job red.
+
+### Exit criteria
+
+- The pipeline on the latest commit passes, the acceptance tests unchanged: not yet; all green except `sbm7-acceptance`'s AC4 (gap above). Acceptance tests unchanged since e57a932.
+- The pull request is ready for review: PR #8, ready, mergeable.
+- Second verifier and fresh-context helper: still no way to start a subagent in this session.
+
+### Checkpoint
+
+- Next, after the answer: apply it (default: one commit trimming SBM-7's AC4 script to its version checks), push, confirm run green, move to Ready for review.
