@@ -440,3 +440,30 @@ Pipeline run 46222344368 on b7d6da3 (https://github.com/pratapsuraj/java-poc1.8/
 - The pipeline on the latest commit passes, the acceptance tests unchanged: yes, run 46222344368 on b7d6da3; acceptance tests unchanged since e57a932. (This card-file commit follows it; it touches only `docs/`.)
 - The pull request is ready for review: PR #8 (https://github.com/pratapsuraj/java-poc1.8/pull/8), not a draft, mergeable.
 - Second verifier and fresh-context helper: no way to start a subagent in this session (same gap as before).
+
+## Build (after the blind review), the card lead, 2026-11-29
+
+The blind reviewer sent the card back with two findings on AC4's test (`RunOrderAcceptanceTest`). The Build charter says an acceptance test that looks wrong is not edited by the builder, so both are answered here, with proof, and no test changed.
+
+### Finding 1: AC4's list is frozen at main 5a91d26
+
+True, and on purpose: AC4 is the person's criterion "existing test steps and assertions unchanged" (SBM-Q8), which is standing answer SA-2. A later card that edits an existing test needs a person's leave (as this card had); that card renews the list in the same commit with the generator already in the test, `RunOrderAcceptanceTest.Fingerprints.main(<repository root>, workflow-app/src/test/resources/acceptance/SBM-6-existing-test-methods.txt)` (Javadoc at line 281), so the renewal shows in its diff for review. The wider pattern (per-card "no test changed" checks blocking later cards) is already risk SBM-12, raised from this card. No change.
+
+### Finding 2: an `@Ignore` above `@Test`, or on the class, is not in the fingerprint
+
+True of AC4's test alone, but the pipeline does not let it through: SBM-2's `ac4` job (`ci.yml` line 114, runs on every pull request) fails when more than the 2 HBase tests are skipped. Checked in a scratch worktree of 5a164f4 (`.prime/tmp/SBM-6/r3/ignore-check.sh`, `r3/summary.txt`), each mutant run with `mvn -B clean test -Dsurefire.runOrder=random` (RunOrderAcceptanceTest excluded), then the `ac4` script on the reports, then `RunOrderAcceptanceTest#AC4*`:
+
+| Mutant | Java tests | `ac4` job script | AC4 test |
+|---|---|---|---|
+| none | 81 run, 2 skipped | pass | pass |
+| M1 `@org.junit.Ignore` above `RowKeysTest`'s first `@Test` | 81 run, 3 skipped | **FAIL** `3 Java tests skipped, at most 2 (HBase) may` | pass (the reviewer's point) |
+| M2 `@org.junit.Ignore` on class `RecordsTest` | 80 run, 3 skipped | **FAIL**, same | pass |
+
+So AC4 as a criterion ("existing and new tests pass") holds in the pipeline. No change.
+
+### State
+
+- Latest commit's pipeline: run 46223247716 on 5a164f4 (https://github.com/pratapsuraj/java-poc1.8/actions/runs/46223247716), success; `main` still fef951a and merged in. This card-file commit touches only `docs/`.
+- Acceptance tests unchanged since e57a932.
+- PR #8 open, not a draft, mergeable.
+- Second verifier and fresh-context helper: no way to start a subagent in this session (same gap as before).
