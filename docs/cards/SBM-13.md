@@ -92,3 +92,20 @@ Gap: this session has no tool to start a helper with fresh context (as in SBM-6'
 
 - Asked SBM-Q25 (criteria, carry SBM-6's fix, SBM-7's test-file check), defaults as in Assess's decisions. The card waits in Plan.
 - Next, after the answer: copy the criteria word for word into the card's description, move to Ready for test design, then Test design per roadmap steps 1 and 2.
+
+### The person's answer (SBM-Q25, 2026-11-29, all defaults)
+
+Criteria, word for word, now also in the card's description:
+
+- **AC1** Java tests pass in reverse alphabetical order from a temp folder free of earlier reports.
+- **AC2** They pass in random order (three seeds) from such a folder.
+- **AC3** The pipeline runs them in no fixed order and passes.
+- Existing test classes change set-up and clean-up only.
+
+Item 2: build by carrying SBM-6's reviewed, green fix and its AC1 to AC3 tests, without the frozen-list check; pull request #8 is the person's to close or keep. Item 3: trim SBM-7's `AC4_existing_tests_unchanged_and_versions_unchanged.sh` as on SBM-6 (b7d6da3), keeping its Java 8 and EMR version checks; its comment says existing test steps are guarded by review until SBM-14. Design item 2 and roadmap step 4 are settled by this.
+
+### Exit criteria
+
+- Numbered criteria written by a person: AC1 to AC3 and the set-up-only rule, the person's answer to SBM-Q25, in the card's description.
+- Design and roadmap committed on `card/SBM-13`: sections "Design" and "Roadmap" above (41ca16d), and this section.
+- Helper with fresh context read the design: **gap**, not met. This session (a workflow subagent) has no tool to start a helper, as in SBM-6's sessions. What stands in for it: the design is SBM-6's, which SBM-6's blind reviewer read three times, all findings resolved there (`docs/cards/SBM-6.md`, "Design review", branch `card/SBM-6`); the only change here is removing the AC4 check, which takes code out and adds none. The blind reviewer at Review reads the built change with fresh context.
