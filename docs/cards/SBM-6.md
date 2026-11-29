@@ -422,3 +422,21 @@ Changing another card's acceptance check is a person's decision, so the card is 
 ### Checkpoint
 
 - Next, after the answer: apply it (default: one commit trimming SBM-7's AC4 script to its version checks), push, confirm run green, move to Ready for review.
+
+## Build (after the answer on SBM-7's check), the card lead, 2026-11-29
+
+The person took the default on the question about SBM-7's "no existing test file changed" check (answered, defaults accepted).
+
+What I did:
+- b7d6da3, its own commit: `.github/acceptance/SBM-7/AC4_existing_tests_unchanged_and_versions_unchanged.sh` keeps only the Java 8 and EMR 5.36 version checks in `pom.xml`; the file-level loop is gone. The pipeline's call (`ci.yml` line 142) is unchanged; the base argument is accepted and ignored. File name kept so SBM-7's job and history still point at it.
+- Acceptance tests and the AC4 resource unchanged since e57a932 (`git diff --stat` empty).
+
+Checks, local: the trimmed script passes on b7d6da3; with `java.version` set to 11 in `pom.xml` it fails (`FAIL AC4 pom.xml java.version is '11', expected '1.8'`), so the kept part still bites.
+
+Pipeline run 46222344368 on b7d6da3 (https://github.com/pratapsuraj/java-poc1.8/actions/runs/46222344368): all five jobs green (`acceptance`, `ui`, `java`, `sbm7-acceptance`, `ac4`). `java`: `common` 33/0/0, `spark-job` 7/0/2 skipped, `workflow-app` 45/0/0, BUILD SUCCESS; `RunOrderAcceptanceTest` 4 of 4 in 418 s, AC2 seeds [2, 3, 6]; "Tests that passed only on a retry: None." `sbm7-acceptance`: same counts in random order, BUILD SUCCESS, its AC1 to AC3 pass, its AC4 prints `ok   AC4 Java 8 and EMR 5.36 versions unchanged`. Logs: `.prime/tmp/SBM-6/pipeline-46222344368-java.log`, `pipeline-46222344368-sbm7.log`. Red run before the fix still 45995634424.
+
+### Exit criteria
+
+- The pipeline on the latest commit passes, the acceptance tests unchanged: yes, run 46222344368 on b7d6da3; acceptance tests unchanged since e57a932. (This card-file commit follows it; it touches only `docs/`.)
+- The pull request is ready for review: PR #8 (https://github.com/pratapsuraj/java-poc1.8/pull/8), not a draft, mergeable.
+- Second verifier and fresh-context helper: no way to start a subagent in this session (same gap as before).
