@@ -1,21 +1,14 @@
 #!/usr/bin/env bash
 # AC4 existing tests unchanged and pass, new tests pass, Java 8 and EMR 5.36 versions unchanged.
-# Card SBM-7. This script checks the parts the pipeline's other jobs do not:
-#  - no existing test file is changed, deleted or renamed against the base (new files are allowed);
+# Card SBM-7. This script checks the part the pipeline's other jobs do not:
 #  - the root pom.xml keeps Java 8 and the EMR 5.36 versions (Spark 2.4.8, HBase 1.4.13, Hadoop 2.10.1, Scala 2.11.12).
 # "Existing tests pass" is the pipeline's java job; "new tests pass" is AC1 to AC3 in the same run.
+# The file-level "no existing test file changed" check was dropped by a person's decision on card SBM-6,
+# whose criteria change the set-up of five existing test files; SBM-6's own AC4 test guards the steps
+# and assertions of every existing test method instead.
+# The base argument is still accepted, so the pipeline's call is unchanged.
 set -u
-base="${1:-origin/main}"
 fail=0
-git rev-parse --verify -q "$base" >/dev/null || { echo "FAIL AC4 base $base not found (check out with fetch-depth: 0)"; exit 1; }
-
-while IFS=$'\t' read -r status path rest; do
-  [ -z "$status" ] && continue
-  case "$path" in
-    */src/test/*|ui/src/*.spec.ts)
-      [ "$status" = A ] || { echo "FAIL AC4 existing test file changed ($status): $path${rest:+ -> $rest}"; fail=1; } ;;
-  esac
-done < <(git diff --name-status --no-renames "$base"...HEAD)
 
 expect() {
   local prop="$1" want="$2" got
@@ -31,5 +24,5 @@ expect hadoop.version 2.10.1
 expect scala.version 2.11.12
 expect scala.binary.version 2.11
 
-[ $fail -eq 0 ] && echo "ok   AC4 no existing test file changed against $base; Java 8 and EMR 5.36 versions unchanged"
+[ $fail -eq 0 ] && echo "ok   AC4 Java 8 and EMR 5.36 versions unchanged"
 exit $fail
