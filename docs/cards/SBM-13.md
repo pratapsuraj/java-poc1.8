@@ -163,3 +163,65 @@ Item 2: build by carrying SBM-6's reviewed, green fix and its AC1 to AC3 tests, 
 
 - Pipeline on the latest commit passes, acceptance tests unchanged since 7ce5c31: yes for 7674d0b; this card-file commit's run is read before the move (below).
 - Pull request ready for review: #10.
+
+## Verify, Verify, 2026-11-30
+
+Source-blind: I read the card, this file's earlier sections, the pipeline's results and logs, the test reports, `ci.yml` only as a whole-file revert target, and the list of changed files; not the change's source. Scratch and logs: `C:\Work\javapoc1.8-programme\.prime\tmp\SBM-13\` (`verify-*`, `sens-*`).
+
+### Criteria, tests and pipeline runs
+
+Pull request #10, head c70b5d2 (the latest commit on `card/SBM-13` when read). Green run: 46280152967 (https://github.com/pratapsuraj/java-poc1.8/actions/runs/46280152967), all five jobs pass. Red run: 46278053709 (https://github.com/pratapsuraj/java-poc1.8/actions/runs/46278053709) on 7ce5c31, tests before the fix.
+
+| Criterion | Test (`RunOrderAcceptanceTest`) | Red run 46278053709 | Green run 46280152967 |
+|---|---|---|---|
+| AC1 reverse alphabetical, fresh temp folder | `AC1_javaTestsPassInReverseAlphabeticalOrderFromAFreshTempFolder` | passed (kept behaviour, by design) | passed |
+| AC2 random, three seeds, fresh temp folders | `AC2_javaTestsPassInRandomOrderForThreeSeedsFromFreshTempFolders` | failed (seed 2, report not found) | passed |
+| AC3 pipeline in no fixed order | `AC3_pipelineRunsTheJavaTestsInNoFixedOrder` | failed (`runOrder=alphabetical`) | passed; the `java` job ran in random order (order printed) |
+| Existing test classes change set-up and clean-up only | no test in this slice (SBM-14's); read by the blind reviewer | n/a | n/a |
+
+The green run's test report (artifact `java-test-reports`) lists the three AC test cases with no failure, flaky or rerun entry; the run-order step prints "Tests that passed only on a retry: None". workflow-app 44/0/0, common 33/0/0, spark-job 7 run, 2 skipped (HBase).
+
+### Side-by-side, main fef951a against head c70b5d2
+
+Fresh clones, each run in a new empty `java.io.tmpdir`, `mvn -B clean test`, no retries, JDK Corretto 1.8.0_512 on Windows (platform charset Cp1252, locale en_IN). Script `verify-sbs.sh`, compare `compare.py`, summary `verify-sbs-summary.txt`.
+
+| Run | Tests | Result |
+|---|---|---|
+| main, alphabetical | 81 | 79 pass, 2 skipped |
+| head, alphabetical | 84 | 82 pass, 2 skipped |
+| head, reverse alphabetical | 84 | 82 pass, 2 skipped |
+| head, random | 84 | 82 pass, 2 skipped |
+| main, alphabetical, ISO-8859-1 and Arabic (Egypt) locale | 81 | 79 pass, 2 skipped |
+| head, random, ISO-8859-1 and Arabic (Egypt) locale | 84 | 82 pass, 2 skipped |
+
+Differences, per test case and status: one group in every pair, the three new AC tests (absent on main, pass on head). Every existing test has the same status on both sides, in every order and environment. No production code changes (changed files: test classes under `src/test`, `ci.yml`, `.github/scripts/java_run_order.py`, SBM-7's check script, this file), so the built jars and the public API are the same code as main: the artifact and API sweeps have nothing to compare. No known-differences ledger is needed: the only difference is the new tests, which the criteria ask for.
+
+### Sensitivity check
+
+`prime-sensitivity` could not be run in this session (the plugin's scripts need a person's approval here); done by hand in fresh copies of head, recipes below.
+
+| Mutant | Recipe | Test | Result |
+|---|---|---|---|
+| Fix removed | the five set-up files (`TestInfraConfig`, `BatchControllerTest`, `BatchControllerUploadTest`, `SalesBatchProcessTest`, `WorkflowServerTest`) back to main's (`git checkout fef951a -- ...`) | AC2 | KILLED: seed 2 fails (`sens-fix.log`); AC1 and AC3 pass, as expected |
+| Fix removed, ordering change | as above, and `WorkflowServerTest` deleted so reverse order starts the Spring classes with `WebConfigTest` | AC1 | KILLED (`sens-ac1.log`) |
+| Control for the line above | head with `WorkflowServerTest` deleted, fix kept | AC1 | passes (`sens-ctrl.log`): the kill is the fix's absence, not the deletion |
+| Pipeline order fixed | `ci.yml` back to main's | AC3 | KILLED: "the Java test step does not run in random order" (`sens-ci.log`) |
+
+Every acceptance test fails for at least one mutant. No mutation testing in this project.
+
+### Verdicts
+
+- This verifier: PASS. Every criterion's test passed in the pipeline on the latest commit, the side-by-side run agrees, the sensitivity check is done.
+- Second verifier (Sonnet): **gap, not run**. This session (a workflow subagent) has no tool to start another agent, as in this card's earlier stages. It is recorded on the card's comment.
+
+### Notes and gaps
+
+- The blind reviewer's note stands: the AC child JVM passes a test that fails once then passes on retry, which the pipeline's step would catch. Not a criterion failure; this run saw no retried test.
+- `ApprovalRaceAcceptanceTest` uses a fixed, uncleaned temp folder (older than this change, reviewer's note); it passed in every run here.
+- The pipeline run on this card-file commit is read before the move.
+- Pull request #8 is still the person's to close or keep.
+
+### Exit criteria
+
+- Every criterion's test passed in the pipeline on the latest commit: yes, run 46280152967 on c70b5d2; this commit's run read before the move.
+- The evidence comment lists criterion, test, run and result, and links the red run: this section, linked from the comment, red run 46278053709.
