@@ -74,7 +74,70 @@ Standing answers used: SA-2 (existing tests stay unchanged: this card's whole su
 
 Question SBM-Q26 asked on the card (criteria, how a person agrees, UI spec tests), defaults from "Decisions for Plan" above; the card waits in Plan. Assess items 1 and 4 are folded into the proposed criteria and the design; they are not asked separately.
 
-### Checkpoint
+### Checkpoint (superseded by the section below)
 
 - Learned: the frozen-list check exists only on `card/SBM-6`; `main` guards existing tests with SBM-7's file-level script, which SBM-13 trims. A method-level base-against-head check passes every past card and sees the edits the line-334 matcher missed (probe in `.prime/tmp/SBM-14/`).
-- Next, after the answer: copy the criteria onto the card's description word for word; write the design and a roadmap of five steps or fewer here (check as a script in `.github/acceptance/SBM-14/`, a step in the `acceptance` job, agreement read from the pull request); fresh-context helper reads it; then Test design.
+
+## Plan, the card lead, 2026-11-30
+
+### Criteria (the person's, SBM-Q26, answered 2026-11-30 with the defaults; copied word for word onto the card's description)
+
+- AC1 A pull request that changes, removes or ignores an existing Java or Scala test, however annotated, fails the pipeline naming each.
+- AC2 Set-up, helper or new-test changes pass.
+- AC3 With a person's agreement such a change passes.
+- AC4 Existing tests unchanged and pass; new ones pass.
+
+Item 2 (how a person agrees): a label a person adds to the pull request. Item 3 (UI spec tests): left out; once SBM-13 lands the UI `*.spec.ts` files have no guard on existing tests (recorded here for the person, not built).
+
+### Design
+
+One check, `existing_tests_guard.py` (Python 3, standard library only, runs on 3.8 and later: the runner's 3.12 and this machine's 3.11), in `.github/acceptance/SBM-14/`, run by a new workflow on pull requests.
+
+1. **Inputs.** `existing_tests_guard.py --base <rev> --head <rev> [--agreed]`. It reads, at both revisions, every file under `*/src/test/java/**/*.java` and `*/src/test/scala/**/*.scala` with `git show` (no checkout). On a pull request the base is `git merge-base origin/<base_ref> HEAD`.
+2. **What a test is.** A member carrying an annotation whose last name part is exactly `Test`, written any way: `@Test`, `@Test(timeout = 180000)`, `@org.junit.Test`, `@org.junit.jupiter.api.Test`, on its own line or after other annotations on the same line, before `def` (Scala) or a Java method. Not `@TestConfiguration`, `@TestPropertySource` and the like. Comments are removed first and strings are kept (Java `"..."`, `'.'`; Scala `"""..."""` too), so an `@Test` inside a comment or string is not a test.
+3. **A test's text.** From the start of its whole annotation and modifier block (annotations on earlier lines count, so `@Ignore` on the line above `@Test` is part of the test) to the end of its body: a braced body to its matching brace; a Scala expression body (`@Test def x(): Unit = assertRejected(...)`, three tests in `SalesAggregatorUsageTest`) to the start of the next member or the class's closing brace. Compared with all whitespace and comments removed. (The Assess probe took the next `{` for expression bodies; that is the bug this rule fixes.)
+4. **Identity.** `package.Class#method` (with the enclosing class name, so a file moved without renaming the class still matches; a renamed class or method counts as removed). A nested class is `Outer$Inner`. A name appearing twice in one class (overloads) is keyed with its order of appearance. In Scala, `'` opens a character literal only in the forms `'x'` and `'\x'` (a Scala 2 symbol such as `'foo` is not a quote), so it cannot swallow the rest of the file.
+5. **Findings, each named on its own line** as `FAIL changed|removed|ignored <path> <Class#method>`:
+   - changed: the test's text differs (body, its own annotations, `@Ignore` added, `@Test(timeout=...)` changed);
+   - removed: on the base, not on the head (file deleted, method deleted, `@Test` taken off);
+   - ignored: the class holding it gained `@Ignore` or `@Disabled` (class-level annotations of classes with existing tests are compared too).
+   Anything else is free: set-up methods (`@Before`, `@BeforeClass`, `@After`...), fields, helpers, imports, new tests, new files (AC2).
+6. **Agreement (AC3).** With `--agreed` the same findings are printed as `agreed ...` and the exit is 0; without, any finding exits 1. Every run ends with one summary line: `ok|FAIL existing tests: N on base, N changed, N removed, N ignored[, agreed by label]`.
+7. **Pipeline.** New workflow `.github/workflows/existing-tests.yml`, so that adding a label re-runs only this check, not the Maven and UI jobs: `on: pull_request: types [opened, synchronize, reopened, labeled, unlabeled]`; `permissions: contents read, issues read, pull-requests read`; checkout with `fetch-depth: 0`; `concurrency: existing-tests-<pull request number>, cancel-in-progress` so a label added mid-run leaves only the newest result. The checkout of a pull request is GitHub's merge commit, so `merge-base origin/<base_ref> HEAD` is the base tip and a test changed on `main` after the branch forked is not blamed on the pull request. One step works out agreement: the pull request carries label `existing-tests-change-agreed` **and** the last `labeled` event for it (`gh api --paginate repos/$REPO/issues/$N/events`) was by an account of type `User`, not a bot or the Actions token; then runs the guard with `--agreed` or without. Not on push to `main` (agreement lives on a pull request; a push to `main` comes from a merged pull request already checked). The label is created in the repository in Build (`gh label create`), which is not an agreement.
+8. **Acceptance job.** `sbm14-acceptance` in `ci.yml`, like SBM-7's: runs `.github/acceptance/SBM-14/AC1_...sh` to `AC4_...sh`. AC1 to AC3 build throwaway git repositories under `$RUNNER_TEMP` (or `mktemp -d`) from a fixture base (a Java test class with set-up, helper and `@Test` methods; a Scala class with braced and one-line tests) and a head per case, and run the guard on them. AC4 reads this card's own pull request: the guard on base against `HEAD` reports 0 changed, removed or ignored, and the `java` and `ac4` jobs (every existing test passes, at most the 2 HBase tests skipped) are the rest.
+9. **Left alone.** SBM-7's file-level script and its `ci.yml` step (SBM-13 trims it; touching it here would make the two branches conflict). No product code, no existing test file.
+
+### Roadmap
+
+1. **Test design.** Fixtures and `AC1_..._fails_naming_each.sh`, `AC2_..._set_up_helper_or_new_test_changes_pass.sh`, `AC3_..._with_agreement_passes.sh`, `AC4_..._existing_tests_unchanged_and_pass.sh` in `.github/acceptance/SBM-14/`; the `sbm14-acceptance` job in `ci.yml`. AC1 cases, one per finding: changed assertion (Java), changed one-line Scala test, `@Ignore` on the line above, `@org.junit.Ignore @Test` on one line, `@org.junit.Test` changed, `@Test` removed, method deleted, file deleted, class-level `@Ignore`; each must name its `Class#method`. AC2 cases: `@Before` changed, field and helper changed, import added, new test added, new test file, whitespace and comment only. Commit, draft pull request, pipeline red (guard missing).
+2. **Build the guard** (design 1 to 6), until AC1 to AC3 pass locally (`bash .github/acceptance/SBM-14/AC*.sh`, Git Bash).
+3. **Workflow** `existing-tests.yml` (design 7) and the label; pipeline on the pull request green, the guard's own run on it reporting 0 findings (AC4).
+4. **Proof beyond the fixtures.** Run the guard over the four past cards (SBM-5, SBM-6, SBM-7, SBM-13) as Assess did, expecting 0 findings on each; a sensitivity check (break the annotation-block rule and the Scala expression-body rule in a scratch copy, AC1 must go red). Results into the card file.
+5. **Card file**, ready for review.
+
+### Decisions I took, and why
+
+- Separate workflow for the live guard, so adding the label re-runs one short job instead of the whole Maven and UI build, and SBM-2's AC1 check on `ci.yml`'s triggers is untouched.
+- Python, standard library: the check parses text; bash would be fragile, and a Maven module would make the check wait on a build.
+- Set-up and helper changes pass even though they can change what a test does: AC2 says so. A set-up change that makes tests skip is still caught by SBM-2's `ac4` job (at most 2 skipped).
+- Standing answers used: SA-2 (existing tests stay unchanged), SA-3 (tooling chosen here, not asked).
+
+### Review of the design
+
+A helper with fresh context could not be started from this session: the run gives the card lead no subagent tool, and starting a separate `claude -p` reviewer needs a person's approval the run cannot give. Recorded as a gap; the blind reviewer at Review reads the built change cold. In its place the card lead read the design against the criteria, the pipeline and the tests on `main`, case by case. Findings and how each is resolved:
+
+1. Scala symbol literals (`'foo`) would be read as an unclosed character literal and hide later tests. Resolved: design 4.
+2. Nested test classes had no identity. Resolved: design 4 (`Outer$Inner`).
+3. The issue events list is paged; the last `labeled` event could sit on page two. Resolved: design 7 (`--paginate`).
+4. A label added while a run is going could leave a stale red run beside a green one. Resolved: design 7 (concurrency per pull request).
+5. The merge checkout: comparing against the branch point instead of the base tip would blame the pull request for tests `main` changed since. Resolved: design 7 explains why `merge-base origin/<base_ref> HEAD` on the merge commit is the base tip.
+6. A test hidden by renaming its class or file so Surefire no longer runs it, or by a Surefire exclude in a pom. Answered: a renamed class is "removed" (design 4); a pom exclude leaves an existing class without a report, which SBM-2's `ac4` job already fails.
+7. A set-up change that makes tests skip (an `Assume` in `@Before`). Answered: allowed by AC2 as set-up; SBM-2's `ac4` job fails it past 2 skipped.
+8. Who adds the label. Answered: see gaps; raised as a risk.
+
+### Gaps recorded for the person
+
+- **Who adds the label.** The check can tell a person's account from a bot or the Actions token, but not a person from an agent driving that person's own `gh` login, which is how agents work here (solo mode). Keeping agents from adding `existing-tests-change-agreed` is Prime's guard's job, outside this card; raised as a risk on the card.
+- **A label stays on.** Once added, the label also covers changes pushed after it. The guard prints the methods it agreed on every run, so the person can see what the label covers.
+- **Until SBM-13 merges**, `main` still runs SBM-7's file-level step, which fails any change to an existing test file, set-up included; AC2's pass shows in the real pipeline only after that.
+- **UI spec tests** unguarded once SBM-13 lands (the person's answer, item 3).
