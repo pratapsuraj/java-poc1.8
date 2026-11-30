@@ -1,0 +1,19 @@
+package com.example.fx
+
+import org.junit.Assert.assertEquals
+import org.junit.{Before, Test}
+
+class AggTest {
+  private var n = 0
+  private val sym = 'marker
+
+  @Before def init(): Unit = { n = 3 }
+
+  @Test def oneLine(): Unit = assertEquals(3, n)
+
+  @Test def braced(): Unit = {
+    assertEquals(3, n)
+  }
+
+  @Test(timeout = 1000) def timed(): Unit = assertEquals("x", "x")
+}

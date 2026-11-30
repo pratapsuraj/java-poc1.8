@@ -1,0 +1,42 @@
+package com.example.fx;
+
+import static org.junit.Assert.assertEquals;
+
+import org.junit.Before;
+import org.junit.Test;
+
+/** Fixture for SBM-14's acceptance tests. Not compiled: the .txt name keeps it out of Maven and out of the real guard. */
+public class CalcTest {
+    private int base;
+
+    @Before
+    public void setUp() {
+        base = 1;
+    }
+
+    private int twice(int x) {
+        return 2 * x;
+    }
+
+    @Test
+    public void addsOne() {
+        assertEquals(2, base + 1);
+    }
+
+    @Test(timeout = 1000)
+    public void doubles() {
+        assertEquals(4, twice(2));
+    }
+
+    @org.junit.Test
+    public void qualified() {
+        assertEquals(1, base);
+    }
+
+    public static class Inner {
+        @Test
+        public void innerWorks() {
+            assertEquals(1, 1);
+        }
+    }
+}

@@ -1,1 +1,2 @@
 *.sh text eol=lf
+.github/acceptance/SBM-14/fixtures/* text eol=lf

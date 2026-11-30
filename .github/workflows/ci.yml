@@ -131,3 +131,24 @@ jobs:
       - name: AC4 existing tests unchanged, Java 8 and EMR 5.36 versions unchanged
         if: always()
         run: bash .github/acceptance/SBM-7/AC4_existing_tests_unchanged_and_versions_unchanged.sh origin/${{ github.base_ref || 'main' }}
+
+  # Card SBM-14: a lasting guard on existing tests. The guard itself runs on pull requests in
+  # existing-tests.yml (so adding the agreement label re-runs only it); these are its acceptance tests.
+  sbm14-acceptance:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: AC1 a changed, removed or ignored existing test fails, naming each
+        if: always()
+        run: bash .github/acceptance/SBM-14/AC1_changed_removed_or_ignored_existing_test_fails_naming_each.sh
+      - name: AC2 set-up, helper or new-test changes pass
+        if: always()
+        run: bash .github/acceptance/SBM-14/AC2_set_up_helper_or_new_test_changes_pass.sh
+      - name: AC3 with a person's agreement such a change passes
+        if: always()
+        run: bash .github/acceptance/SBM-14/AC3_with_a_persons_agreement_such_a_change_passes.sh
+      - name: AC4 existing tests unchanged and pass, new ones pass
+        if: always()
+        run: bash .github/acceptance/SBM-14/AC4_existing_tests_unchanged_and_pass_new_ones_pass.sh origin/${{ github.base_ref || 'main' }}

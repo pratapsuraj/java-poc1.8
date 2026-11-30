@@ -98,9 +98,9 @@ One check, `existing_tests_guard.py` (Python 3, standard library only, runs on 3
 3. **A test's text.** From the start of its whole annotation and modifier block (annotations on earlier lines count, so `@Ignore` on the line above `@Test` is part of the test) to the end of its body: a braced body to its matching brace; a Scala expression body (`@Test def x(): Unit = assertRejected(...)`, three tests in `SalesAggregatorUsageTest`) to the start of the next member or the class's closing brace. Compared with all whitespace and comments removed. (The Assess probe took the next `{` for expression bodies; that is the bug this rule fixes.)
 4. **Identity.** `package.Class#method` (with the enclosing class name, so a file moved without renaming the class still matches; a renamed class or method counts as removed). A nested class is `Outer$Inner`. A name appearing twice in one class (overloads) is keyed with its order of appearance. In Scala, `'` opens a character literal only in the forms `'x'` and `'\x'` (a Scala 2 symbol such as `'foo` is not a quote), so it cannot swallow the rest of the file.
 5. **Findings, each named on its own line** as `FAIL changed|removed|ignored <path> <Class#method>`:
-   - changed: the test's text differs (body, its own annotations, `@Ignore` added, `@Test(timeout=...)` changed);
-   - removed: on the base, not on the head (file deleted, method deleted, `@Test` taken off);
-   - ignored: the class holding it gained `@Ignore` or `@Disabled` (class-level annotations of classes with existing tests are compared too).
+   - ignored: `@Ignore` or `@Disabled` (any spelling) added to the test or to the class holding it (class-level annotations of classes with existing tests are compared too);
+   - changed: otherwise, the test's text differs (body, its own annotations, `@Test(timeout=...)` changed);
+   - removed: on the base, not on the head (file deleted, method deleted, `@Test` taken off).
    Anything else is free: set-up methods (`@Before`, `@BeforeClass`, `@After`...), fields, helpers, imports, new tests, new files (AC2).
 6. **Agreement (AC3).** With `--agreed` the same findings are printed as `agreed ...` and the exit is 0; without, any finding exits 1. Every run ends with one summary line: `ok|FAIL existing tests: N on base, N changed, N removed, N ignored[, agreed by label]`.
 7. **Pipeline.** New workflow `.github/workflows/existing-tests.yml`, so that adding a label re-runs only this check, not the Maven and UI jobs: `on: pull_request: types [opened, synchronize, reopened, labeled, unlabeled]`; `permissions: contents read, issues read, pull-requests read`; checkout with `fetch-depth: 0`; `concurrency: existing-tests-<pull request number>, cancel-in-progress` so a label added mid-run leaves only the newest result. The checkout of a pull request is GitHub's merge commit, so `merge-base origin/<base_ref> HEAD` is the base tip and a test changed on `main` after the branch forked is not blamed on the pull request. One step works out agreement: the pull request carries label `existing-tests-change-agreed` **and** the last `labeled` event for it (`gh api --paginate repos/$REPO/issues/$N/events`) was by an account of type `User`, not a bot or the Actions token; then runs the guard with `--agreed` or without. Not on push to `main` (agreement lives on a pull request; a push to `main` comes from a merged pull request already checked). The label is created in the repository in Build (`gh label create`), which is not an agreement.
@@ -141,3 +141,18 @@ A helper with fresh context could not be started from this session: the run give
 - **A label stays on.** Once added, the label also covers changes pushed after it. The guard prints the methods it agreed on every run, so the person can see what the label covers.
 - **Until SBM-13 merges**, `main` still runs SBM-7's file-level step, which fails any change to an existing test file, set-up included; AC2's pass shows in the real pipeline only after that.
 - **UI spec tests** unguarded once SBM-13 lands (the person's answer, item 3).
+
+## Test design, the card lead, 2026-11-30
+
+Acceptance tests in `.github/acceptance/SBM-14/`, one script per criterion, each name starting with its number, run by the new `sbm14-acceptance` job in `ci.yml`:
+
+| Criterion | Script | What it checks |
+|---|---|---|
+| AC1 | `AC1_changed_removed_or_ignored_existing_test_fails_naming_each.sh` | 15 cases on throwaway repositories built from `fixtures/` (Java and Scala; `@Test`, `@Test(timeout)`, `@org.junit.Test`, nested class, `@Ignore` above, inline and on the class, `@Test` taken off, method and file deleted, one-line, braced and last Scala tests, three findings at once). Each must exit non-zero, end `FAIL existing tests:`, and name each test as `FAIL <changed\|removed\|ignored> <path> package.Class#method`; the one-line Scala cases also check the neighbouring tests are not named. |
+| AC2 | `AC2_set_up_helper_or_new_test_changes_pass.sh` | 9 cases: `@Before`, helper, field and import, new test in an existing class, new file, whitespace and comments (with an `@Test` inside a comment), Scala set-up and symbol literal, new Scala test at the class's end, all at once. Each must exit 0 with `ok existing tests:` and no FAIL line. |
+| AC3 | `AC3_with_a_persons_agreement_such_a_change_passes.sh` | With `--agreed`, changed, removed and ignored tests pass and are each named as `agreed ...`; without it the same change fails. Then `existing-tests.yml`: runs on pull requests, re-runs on `labeled` and `unlabeled`, reads `existing-tests-change-agreed`, checks the labeller through the issue events and a `User` account, and passes `--agreed` to the guard. |
+| AC4 | `AC4_existing_tests_unchanged_and_pass_new_ones_pass.sh` | The guard on this repository, base against `HEAD`: `0 changed, 0 removed, 0 ignored` with at least one test on the base; `ci.yml` runs `mvn -B clean test`, SBM-2's every-existing-test check and AC1 to AC3. |
+
+The fixtures end in `.txt` so Maven, SBM-2's `ac4` job (which lists `*/src/test/java/*.java` holding `@Test`) and the real guard never take them for tests of this repository; `.gitattributes` keeps them LF so the `sed` edits match on Windows too.
+
+Local run before any build (Git Bash, Python 3.11): AC1 fails all 15 cases, the guard `existing_tests_guard.py` does not exist yet (exit 2, "can't open file").
