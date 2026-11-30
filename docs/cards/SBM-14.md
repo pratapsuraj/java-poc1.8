@@ -156,3 +156,36 @@ Acceptance tests in `.github/acceptance/SBM-14/`, one script per criterion, each
 The fixtures end in `.txt` so Maven, SBM-2's `ac4` job (which lists `*/src/test/java/*.java` holding `@Test`) and the real guard never take them for tests of this repository; `.gitattributes` keeps them LF so the `sed` edits match on Windows too.
 
 Local run before any build (Git Bash, Python 3.11): AC1 fails all 15 cases, the guard `existing_tests_guard.py` does not exist yet (exit 2, "can't open file").
+
+Pipeline on aceb2b1 (run 46378902999, https://github.com/pratapsuraj/java-poc1.8/actions/runs/46378902999): `sbm14-acceptance` red in all four steps, each for the missing guard (`python3: can't open file .../existing_tests_guard.py`); `java`, `ui`, `acceptance`, `ac4` green. Draft pull request #11, https://github.com/pratapsuraj/java-poc1.8/pull/11.
+
+Gap: no fresh-context helper for this stage either (same reason as Plan); the acceptance tests were checked against the person's criteria by the card lead.
+
+## Build, the card lead, 2026-11-30
+
+Built `.github/acceptance/SBM-14/existing_tests_guard.py` (design 1 to 6, plus `--repo` to run it on another repository) and `.github/workflows/existing-tests.yml` (design 7). Created the label `existing-tests-change-agreed` in the repository (creating it is not agreeing; only a person adds it to a pull request). The acceptance tests are unchanged since aceb2b1.
+
+### Local results (Git Bash, Python 3.11)
+
+- AC1 15 of 15, AC2 9 of 9, AC3 13 of 13 (5 guard cases, 8 workflow checks). AC4 runs in the pipeline (it needs the checkout as the current folder).
+- The guard on this branch against `origin/main`: `ok existing tests: 81 on base, 0 changed, 0 removed, 0 ignored` (81 matches the method count in Assess).
+
+### Past cards through the guard
+
+| Change | Base, head | Result |
+|---|---|---|
+| SBM-5 (pull request #7) | `0ba05f1^1`, `0ba05f1` | 67 on base, 0 changed, 0 removed, 0 ignored |
+| SBM-7 (pull request #9) | `fef951a^1`, `fef951a` | 81 on base, 0, 0, 0 |
+| SBM-6 branch (set-up changes a person allowed) | `fef951a`, `origin/card/SBM-6` | 81 on base, 0, 0, 0 |
+| SBM-13 branch (same) | `fef951a`, `origin/card/SBM-13` | 81 on base, 0, 0, 0 |
+
+As in Assess: the guard passes every past change, including the two the file-level check failed for set-up changes a person allowed.
+
+### Sensitivity
+
+Scratch copies in `C:\Work\javapoc1.8-programme\.prime\tmp\SBM-14\sens1\`, each with one rule broken, AC1 and AC2 run against them:
+
+1. Annotation block not extended to the lines above `@Test`: AC1 goes red on "@Ignore added on the line above @Test" and "@Ignore added on the class" (both pass, exit 0). The rest stay green.
+2. Scala expression bodies end at the next `{` (the Assess probe's rule): AC1 goes red on "changed braced Scala test" and "changed last one-line Scala test before the class's end". AC2 stays green.
+
+So the tests see each rule the design adds over the Assess probe.
