@@ -5,8 +5,10 @@ Compares every JUnit test method (Java and Scala, under <module>/src/test/java|s
 with the same test at --head, and names each one that was changed, removed or ignored:
 
   FAIL changed|removed|ignored <path> <package.Class#method>
+  FAIL guard <path> the existing-tests guard itself   (this script or its workflow changed or removed)
 
-Set-up methods, fields, helpers, imports, comments, whitespace and new tests are free. With --agreed (a person
+Set-up methods, fields, helpers, imports, comments, layout and new tests are free; whitespace inside a string
+or character literal is not layout and counts as a change. With --agreed (a person
 added the label existing-tests-change-agreed to the pull request) the same lines read "agreed ..." and the
 guard passes. The last line is always the summary:
 
@@ -32,6 +34,10 @@ SCALA_MEMBER = re.compile(
 
 
 REPO = "."
+# The guard's own files. A pull request that changes or removes one could switch the guard off, so such a change
+# needs the same agreement as a changed test (blind review of SBM-14). Adding them (the pull request that brings
+# the guard in) is free.
+GUARD_FILES = (".github/workflows/existing-tests.yml", ".github/acceptance/SBM-14/existing_tests_guard.py")
 
 
 def git(*args):
@@ -42,9 +48,10 @@ def git(*args):
 
 
 def strip(src):
-    """Return (code, mask), both the length of src. code: comments blanked (newlines kept).
-    mask: code with the inside of string and character literals blanked too, for finding structure."""
-    code, mask = [], []
+    """Return (code, mask, lit), each the length of src. code: comments blanked (newlines kept).
+    mask: code with the inside of string and character literals blanked too, for finding structure.
+    lit: "1" for each character of a string or character literal (quotes included), else "0"."""
+    code, mask, lit = [], [], []
     i, n = 0, len(src)
     while i < n:
         c = src[i]
@@ -52,34 +59,54 @@ def strip(src):
             j = src.find("\n", i)
             j = n if j < 0 else j
             blank = " " * (j - i)
-            code.append(blank); mask.append(blank); i = j
+            code.append(blank); mask.append(blank); lit.append("0" * len(blank)); i = j
         elif src.startswith("/*", i):
             j = src.find("*/", i + 2)
             j = n if j < 0 else j + 2
             blank = re.sub(r"[^\n]", " ", src[i:j])
-            code.append(blank); mask.append(blank); i = j
+            code.append(blank); mask.append(blank); lit.append("0" * len(blank)); i = j
         elif src.startswith('"""', i):
             j = src.find('"""', i + 3)
             j = n if j < 0 else j + 3
             while j < n and src[j] == '"':
                 j += 1
-            code.append(src[i:j]); mask.append('"' + re.sub(r"[^\n]", "_", src[i + 1:j - 1]) + '"'); i = j
+            code.append(src[i:j]); mask.append('"' + re.sub(r"[^\n]", "_", src[i + 1:j - 1]) + '"')
+            lit.append("1" * (j - i)); i = j
         elif c == '"':
             j = i + 1
             while j < n and src[j] != '"' and src[j] != "\n":
                 j += 2 if src[j] == "\\" else 1
             j = min(j + 1, n)
-            code.append(src[i:j]); mask.append('"' + "_" * (j - i - 2) + '"' if j - i >= 2 else src[i:j]); i = j
+            code.append(src[i:j]); mask.append('"' + "_" * (j - i - 2) + '"' if j - i >= 2 else src[i:j])
+            lit.append("1" * (j - i)); i = j
         elif c == "'":
             m = CHAR_LIT.match(src, i)
             if m:  # a character literal; otherwise a Scala symbol such as 'foo, left as it is
                 j = m.end()
-                code.append(src[i:j]); mask.append("'" + "_" * (j - i - 2) + "'"); i = j
+                code.append(src[i:j]); mask.append("'" + "_" * (j - i - 2) + "'")
+                lit.append("1" * (j - i)); i = j
             else:
-                code.append(c); mask.append(c); i += 1
+                code.append(c); mask.append(c); lit.append("0"); i += 1
         else:
-            code.append(c); mask.append(c); i += 1
-    return "".join(code), "".join(mask)
+            code.append(c); mask.append(c); lit.append("0"); i += 1
+    return "".join(code), "".join(mask), "".join(lit)
+
+
+def normalize(code, lit, start, end):
+    """code[start:end] with its layout removed: whitespace outside literals is dropped, or kept as one space
+    where it separates two word characters (so "a b" and "ab" stay different). Whitespace inside string and
+    character literals is kept as it is, because it is part of what a test asserts."""
+    out, gap = [], False
+    for i in range(start, end):
+        ch = code[i]
+        if lit[i] == "0" and ch.isspace():
+            gap = True
+            continue
+        if gap and out and (out[-1].isalnum() or out[-1] in "_$") and (ch.isalnum() or ch in "_$"):
+            out.append(" ")
+        gap = False
+        out.append(ch)
+    return "".join(out)
 
 
 def match_close(mask, i, open_ch, close_ch):
@@ -163,7 +190,7 @@ def member_end_scala(mask, i):
 def tests_in(src, path):
     """{key: (normalized text, ignored)} for the test methods in one file."""
     src = src.replace("\r\n", "\n").replace("\r", "\n")
-    code, mask = strip(src)
+    code, mask, lit = strip(src)
     scala = path.endswith(".scala")
     pkg = PACKAGE.search(mask)
     pkg = pkg.group(1) + "." if pkg else ""
@@ -228,7 +255,7 @@ def tests_in(src, path):
         if end is None:
             end = len(mask)
         start = block_start(mask, p)
-        text = re.sub(r"\s+", "", code[start:end])
+        text = normalize(code, lit, start, end)
         own_block = mask[start:nm.start()]
         ignored = bool(IGNORE_ANN.search(own_block)) or bool(IGNORE_ANN.search(mask[owner[3]:owner[4]]))
         key = "%s#%s" % (cname, name)
@@ -259,10 +286,12 @@ def main():
     REPO = a.repo
     try:
         base_files = [p for p in git("ls-tree", "-r", "--name-only", a.base).splitlines() if TEST_FILE.search(p)]
-        changed_base, changed_head = [], []
+        changed_base, changed_head, guard_changed = [], [], []
         for line in git("diff", "--name-status", "--no-renames", a.base, a.head).splitlines():
             parts = line.split("\t")
             status, path = parts[0], parts[-1]
+            if path in GUARD_FILES and status != "A":
+                guard_changed.append(path)
             if not TEST_FILE.search(path):
                 continue
             if status != "A":
@@ -284,13 +313,16 @@ def main():
             findings.append(("ignored", path, key))
         elif after[key][1] != text:
             findings.append(("changed", path, key))
+    for path in sorted(guard_changed):
+        findings.append(("guard", path, "the existing-tests guard itself"))
     word = "agreed" if a.agreed else "FAIL"
     for kind, path, key in findings:
         print("%s %s %s %s" % (word, kind, path, key))
-    counts = {k: sum(1 for f in findings if f[0] == k) for k in ("changed", "removed", "ignored")}
+    counts = {k: sum(1 for f in findings if f[0] == k) for k in ("changed", "removed", "ignored", "guard")}
     ok = a.agreed or not findings
-    print("%s existing tests: %d on base, %d changed, %d removed, %d ignored%s" % (
+    print("%s existing tests: %d on base, %d changed, %d removed, %d ignored%s%s" % (
         "ok" if ok else "FAIL", len(all_base), counts["changed"], counts["removed"], counts["ignored"],
+        ", %d guard files changed" % counts["guard"] if counts["guard"] else "",
         ", agreed by label" if a.agreed else ""))
     return 0 if ok else 1
 

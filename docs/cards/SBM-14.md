@@ -207,3 +207,30 @@ So the tests see each rule the design adds over the Assess probe.
 
 - The label path end to end (a person adds `existing-tests-change-agreed`, the `existing-tests` run re-runs and passes a change AC1 would fail) needs a person to add the label, which an agent must not do. AC3 proves the guard's half on fixtures and the workflow's wiring by reading it. Verify can show it on a throwaway pull request that changes an assertion: red without the label, green after a person adds it.
 - Until SBM-13 merges, SBM-7's file-level step on `main` still fails any change to an existing test file, set-up included.
+
+## Build (after blind review), the card lead, 2026-11-30
+
+The blind reviewer sent the card back with two findings (comment on the card, 10:14). Both fixed; the acceptance tests are unchanged since aceb2b1.
+
+### Finding 1: whitespace inside a string literal was ignored
+
+`existing_tests_guard.py` stripped every whitespace character from a test's text, literals included, so `"Hello World"` to `"HelloWorld"` passed. Now `strip()` also returns which characters belong to a string or character literal, and `normalize()` keeps whitespace inside literals as it is. Outside literals whitespace is dropped, or kept as one space between two word characters (so `a b` and `ab` no longer compare equal either).
+
+### Finding 2: a pull request could switch the guard off by editing it
+
+- The guard names a change or removal of its own files (`existing_tests_guard.py`, `existing-tests.yml`) as `FAIL guard <path>`, which needs the same agreement label as a changed test. Adding them (this pull request) is free.
+- The workflow runs the guard script from the base branch, not the pull request's copy (it falls back to the pull request's copy only while the base has none, which is this pull request).
+- The workflow also runs on `pull_request_target`, which GitHub takes from the base branch, so a pull request that edits or deletes `existing-tests.yml` still meets the base's workflow and the base's script, which fails it. That run never runs or builds the pull request's code (it reads blobs with git), does not keep the token in the checkout, and its token is read-only. On this pull request it does not run yet: the base has no workflow until this merges.
+
+### Proof
+
+- AC1 15 of 15, AC2 9 of 9, AC3 13 of 13 locally on the fixed guard; the guard on this branch against `fef951a` (merge-base with `main`): `ok existing tests: 81 on base, 0 changed, 0 removed, 0 ignored`.
+- Scratch check of both findings, `C:\Work\javapoc1.8-programme\.prime\tmp\SBM-14\review_fixes_check.sh` (10 cases: space removed or added inside a string, a char literal changed, layout outside strings, the script edited or deleted, the workflow edited or deleted, the same with agreement, another workflow edited): 10 of 10 on the fixed guard.
+- Sensitivity: the same check on the guard at a5327dc fails 7 of 10 (both string-space cases and all five guard-file cases pass there, exit 0), so the check sees both fixes.
+- Pipeline on the new commit: see the pull request's checks; run links in the done comment.
+
+### Gaps
+
+- A pull request can still change `ci.yml` and drop the `sbm14-acceptance` job; that is the acceptance tests, guarded by the review, not by this guard.
+- The `pull_request_target` path is shown only after merge. Verify can show it on a throwaway pull request that deletes `existing-tests.yml`: the base's run fails, naming it.
+- AC4 calls the guard without the label, so a later pull request a person agreed to (or one that edits the guard) turns AC4 red. That was so before the review too; a later card that edits the guard updates AC4 with a person's agreement.

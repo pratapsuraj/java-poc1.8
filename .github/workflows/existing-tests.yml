@@ -4,8 +4,18 @@ name: existing-tests
 # Java or Scala test fails here, naming each, unless a person agrees by adding the label
 # existing-tests-change-agreed (answer to SBM-Q26). Its own workflow, so adding or removing the label re-runs
 # only this short job, not the Maven and UI builds. Its acceptance tests run in ci.yml, job sbm14-acceptance.
+#
+# A pull request must not be able to switch the guard off by editing it (blind review of SBM-14), so:
+# - the guard script always comes from the base branch when the base has it, and that script names a change to
+#   itself or to this workflow as needing the same agreement;
+# - the pull_request_target run takes this workflow from the base branch too, so editing or deleting this file
+#   in a pull request does not change that run. It reads the pull request's files with git only and never runs
+#   or builds them, and its token is read-only.
+# The pull_request run covers the pull request that brings the guard in, before the base has it.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  pull_request_target:
     types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions:
@@ -14,7 +24,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: existing-tests-${{ github.event.pull_request.number }}
+  group: existing-tests-${{ github.event_name }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 defaults:
@@ -25,9 +35,11 @@ jobs:
   existing-tests:
     runs-on: ubuntu-24.04
     steps:
+      # pull_request: the merge of the pull request into its base. pull_request_target: the base branch.
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+          persist-credentials: false
       # Agreement counts only when the label's last "labeled" event was by a person's account (type User),
       # not a bot or the Actions token.
       - name: Has a person agreed (label existing-tests-change-agreed)
@@ -49,16 +61,36 @@ jobs:
             esac
           fi
           echo "agreed=$agreed" >> "$GITHUB_OUTPUT"
-      # GitHub checks out the merge of the pull request into its base, so the merge-base is the base's tip:
-      # a test changed on the base since the branch began is not blamed on the pull request.
+      # The merge-base of the base's tip and the pull request: a test changed on the base since the branch
+      # began is not blamed on the pull request.
       - name: Existing tests unchanged, or a person agreed
         env:
+          EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          PR: ${{ github.event.pull_request.number }}
           AGREED: ${{ steps.agreement.outputs.agreed }}
         run: |
-          base="$(git merge-base "origin/$BASE_REF" HEAD)"
-          if [ "$AGREED" = true ]; then
-            python3 .github/acceptance/SBM-14/existing_tests_guard.py --base "$base" --head HEAD --agreed
+          script=.github/acceptance/SBM-14/existing_tests_guard.py
+          if [ "$EVENT" = pull_request_target ]; then
+            git fetch -q origin "+refs/pull/$PR/head:refs/remotes/pr/head"
+            head=refs/remotes/pr/head
+            base="$(git merge-base HEAD "$head")"
           else
-            python3 .github/acceptance/SBM-14/existing_tests_guard.py --base "$base" --head HEAD
+            head=HEAD
+            base="$(git merge-base "origin/$BASE_REF" HEAD)"
+          fi
+          guard="$RUNNER_TEMP/existing_tests_guard.py"
+          if git show "origin/$BASE_REF:$script" > "$guard" 2>/dev/null; then
+            echo "guard script from the base branch $BASE_REF"
+          elif [ "$EVENT" = pull_request ]; then
+            cp "$script" "$guard"
+            echo "guard script from this pull request: the base branch $BASE_REF has none yet"
+          else
+            echo "the base branch $BASE_REF has no guard script yet; the pull_request run checks this pull request"
+            exit 0
+          fi
+          if [ "$AGREED" = true ]; then
+            python3 "$guard" --base "$base" --head "$head" --agreed
+          else
+            python3 "$guard" --base "$base" --head "$head"
           fi
