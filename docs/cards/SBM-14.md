@@ -189,3 +189,21 @@ Scratch copies in `C:\Work\javapoc1.8-programme\.prime\tmp\SBM-14\sens1\`, each 
 2. Scala expression bodies end at the next `{` (the Assess probe's rule): AC1 goes red on "changed braced Scala test" and "changed last one-line Scala test before the class's end". AC2 stays green.
 
 So the tests see each rule the design adds over the Assess probe.
+
+### Pipeline on 3412061
+
+- `ci` run 46380402633 (https://github.com/pratapsuraj/java-poc1.8/actions/runs/46380402633), success: `sbm14-acceptance` AC1 to AC4 green (AC4: `81 on base, 0 changed, 0 removed, 0 ignored`); `ac4` Java 81 run, 0 failed, 0 errors, 2 skipped (the HBase tests), UI 25 of 25; `java`, `ui`, `acceptance`, `sbm7-acceptance` green.
+- `existing-tests` run 46380402798 (https://github.com/pratapsuraj/java-poc1.8/actions/runs/46380402798), success: the guard on this pull request, no label, `81 on base, 0 changed, 0 removed, 0 ignored`.
+- Acceptance tests unchanged since aceb2b1 (`git diff --stat aceb2b1 HEAD`: only the guard, the workflow and this file).
+
+### Exit criteria
+
+| Criterion | How it holds |
+|---|---|
+| The pipeline on the latest commit passes, the acceptance tests unchanged | The runs above (and the same on the commit that adds this section; see the pull request's checks). |
+| The pull request is ready for review | #11 marked ready. |
+
+### Not shown in a real pipeline, for Verify
+
+- The label path end to end (a person adds `existing-tests-change-agreed`, the `existing-tests` run re-runs and passes a change AC1 would fail) needs a person to add the label, which an agent must not do. AC3 proves the guard's half on fixtures and the workflow's wiring by reading it. Verify can show it on a throwaway pull request that changes an assertion: red without the label, green after a person adds it.
+- Until SBM-13 merges, SBM-7's file-level step on `main` still fails any change to an existing test file, set-up included.
