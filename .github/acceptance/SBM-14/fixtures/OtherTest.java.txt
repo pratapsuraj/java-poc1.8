@@ -1,0 +1,12 @@
+package com.example.fx;
+
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+public class OtherTest {
+    @Test
+    public void otherWorks() {
+        assertTrue("{ a brace in a string } and // not a comment", true);
+    }
+}

@@ -1,0 +1,157 @@
+name: existing-tests
+
+# Card SBM-14: a lasting guard on existing tests. A pull request that changes, removes or ignores an existing
+# Java or Scala test fails here, naming each, unless a person agrees by adding the label
+# existing-tests-change-agreed (answer to SBM-Q26). Its own workflow, so adding or removing the label re-runs
+# only this short job, not the Maven and UI builds. Its acceptance tests run in ci.yml, job sbm14-acceptance.
+#
+# A pull request must not be able to switch the guard off by editing it (blind review of SBM-14), so:
+# - the guard script always comes from the base branch when the base has it, and that script names a change to
+#   itself or to this workflow as needing the same agreement;
+# - the pull_request_target run takes this workflow from the base branch too, so editing or deleting this file
+#   in a pull request does not change that run. It reads the pull request's files with git only and never runs
+#   or builds them.
+# The pull_request run covers the pull request that brings the guard in, before the base has it.
+#
+# Agreement covers the commit it was given on, not later pushes (second and third blind reviews of SBM-14). The
+# label counts only if a person added it after the pull request's head became this commit, by GitHub's own
+# clock: its last "labeled" event must be later than this workflow's latest opened, synchronize or reopened run
+# for the pull request, and that run must be for the head commit. Nothing is removed, so a cancelled run or a
+# read-only token (a fork) cannot leave an old label counting; after a push a person takes the label off and
+# adds it again to agree to the new commit.
+#
+# run-name carries the action, the pull request and its head commit, so the agreement step can find that run
+# (a run's own record has no action, and a pull_request_target run's head_sha is the base branch's). On a
+# pull_request_target run the name comes from the base branch's workflow, so a pull request cannot forge it.
+run-name: existing-tests ${{ github.event.action }} pr ${{ github.event.pull_request.number }} ${{ github.event.pull_request.head.sha }}
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: existing-tests-${{ github.event_name }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Decides agreement with read-only access. It checks nothing out and runs no code from the pull request.
+  agreement:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+      pull-requests: read
+    outputs:
+      agreed: ${{ steps.agreement.outputs.agreed }}
+    steps:
+      # Agreement counts only when: the label is on the pull request now; the run's commit is still its head;
+      # this workflow's latest opened, synchronize or reopened run for the pull request (of this run's event
+      # kind) is for that commit, so no push came after it unseen (a push with [skip ci] makes no run); the
+      # label's last "labeled" event is later than that run, by GitHub's timestamps, so it was added after the
+      # head became this commit; and that event was by a person's account (type User), not a bot or the
+      # Actions token.
+      - name: Has a person agreed to this commit (label existing-tests-change-agreed)
+        id: agreement
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          PR_CREATED: ${{ github.event.pull_request.created_at }}
+          EVENT: ${{ github.event_name }}
+          RUN_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          label=existing-tests-change-agreed
+          agreed=false
+          has_label="$(gh api "repos/$REPO/issues/$PR/labels" --jq "[.[].name] | index(\"$label\") != null")"
+          head_now="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)"
+          # "<created_at> <head sha>" of the latest run that saw the head change.
+          pushed="$(gh api --paginate \
+            "repos/$REPO/actions/workflows/existing-tests.yml/runs?event=$EVENT&created=%3E%3D$PR_CREATED&per_page=100" \
+            --jq ".workflow_runs[] | select(.display_title | test(\"^existing-tests (opened|synchronize|reopened) pr $PR \")) | \"\(.created_at) \(.display_title | split(\" \") | last)\"" \
+            | sort | tail -1)"
+          pushed_at="${pushed%% *}"
+          pushed_sha="${pushed##* }"
+          labeled="$(gh api --paginate "repos/$REPO/issues/$PR/events" \
+            --jq ".[] | select(.event == \"labeled\" and .label.name == \"$label\") | \"\(.created_at) \(.actor.login) \(.actor.type)\"" | tail -1)"
+          labeled_at="${labeled%% *}"
+          echo "head now: $head_now; this run's commit: $RUN_HEAD"
+          echo "head last set: ${pushed:-no run found}"
+          echo "label $label last added: ${labeled:-never}"
+          if [ "$has_label" != true ]; then
+            echo "no label $label on the pull request"
+          elif [ "$head_now" != "$RUN_HEAD" ]; then
+            echo "this run's commit is no longer the pull request's head; label not counted"
+          elif [ -z "$pushed" ] || [ "$pushed_sha" != "$RUN_HEAD" ]; then
+            echo "no run of this workflow saw the head become $RUN_HEAD; label not counted"
+          elif [ -z "$labeled_at" ] || ! [[ "$labeled_at" > "$pushed_at" ]]; then
+            echo "the label was added before the head became $RUN_HEAD; agreement covers only the commit it was given on."
+            echo "A person takes the label off and adds it again to agree to this commit."
+          else
+            case "$labeled" in
+              *" User") agreed=true ;;
+              *) echo "not added by a person's account, so not counted as agreement" ;;
+            esac
+          fi
+          echo "agreed=$agreed"
+          echo "agreed=$agreed" >> "$GITHUB_OUTPUT"
+
+  existing-tests:
+    needs: agreement
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      # pull_request: the merge of the pull request into its base. pull_request_target: the base branch.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The merge-base of the base's tip and the pull request: a test changed on the base since the branch
+      # began is not blamed on the pull request.
+      - name: Existing tests unchanged, or a person agreed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN_HEAD: ${{ github.event.pull_request.head.sha }}
+          AGREED: ${{ needs.agreement.outputs.agreed }}
+        run: |
+          script=.github/acceptance/SBM-14/existing_tests_guard.py
+          if [ "$EVENT" = pull_request_target ]; then
+            # The checkout keeps no token, so the fetch passes the read-only one for this command only (needed
+            # on a private repository). The pull request's commit is read with git, never checked out or run.
+            auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+              fetch -q origin "+refs/pull/$PR/head:refs/remotes/pr/head"
+            head="$RUN_HEAD"
+            git cat-file -e "$head^{commit}"
+            base="$(git merge-base HEAD "$head")"
+          else
+            head=HEAD
+            base="$(git merge-base "origin/$BASE_REF" HEAD)"
+          fi
+          guard="$RUNNER_TEMP/existing_tests_guard.py"
+          if git show "origin/$BASE_REF:$script" > "$guard" 2>/dev/null; then
+            echo "guard script from the base branch $BASE_REF"
+          elif [ "$EVENT" = pull_request ]; then
+            cp "$script" "$guard"
+            echo "guard script from this pull request: the base branch $BASE_REF has none yet"
+          else
+            echo "the base branch $BASE_REF has no guard script yet; the pull_request run checks this pull request"
+            exit 0
+          fi
+          if [ "$AGREED" = true ]; then
+            python3 "$guard" --base "$base" --head "$head" --agreed
+          else
+            python3 "$guard" --base "$base" --head "$head"
+          fi
