@@ -234,3 +234,35 @@ The blind reviewer sent the card back with two findings (comment on the card, 10
 - A pull request can still change `ci.yml` and drop the `sbm14-acceptance` job; that is the acceptance tests, guarded by the review, not by this guard.
 - The `pull_request_target` path is shown only after merge. Verify can show it on a throwaway pull request that deletes `existing-tests.yml`: the base's run fails, naming it.
 - AC4 calls the guard without the label, so a later pull request a person agreed to (or one that edits the guard) turns AC4 red. That was so before the review too; a later card that edits the guard updates AC4 with a person's agreement.
+
+## Build (after second blind review), the card lead, 2026-12-01
+
+The second blind review (comment on the card, 2026-11-30 11:26) sent the card back with two findings in `.github/workflows/existing-tests.yml`. Both fixed; only that workflow and this file change, the acceptance tests and the guard script are unchanged.
+
+### Finding 1: the label outlived the commit it was given for
+
+Agreement now covers the commit it was given on:
+
+- A new job `agreement` decides it, and is the only job with a write token (`issues: write`, `pull-requests: write`), used only to take the label off. It checks nothing out and runs nothing from the pull request. The guard job stays read-only.
+- On `synchronize` (a push) or `reopened` with the label on, the job removes the label and does not count it; the run says a person adds it again to agree to the new commit.
+- The label is read from the pull request as it is now (`issues/N/labels`), not from the event's payload, and counts only if the run's commit (`github.event.pull_request.head.sha`) is still the pull request's head, so re-running an old `labeled` run after a push does not count it.
+- The `User`-account check on the last `labeled` event stays.
+- The `pull_request_target` run checks the event's head commit, not whatever `refs/pull/N/head` points to when it runs.
+
+Why not the reviewer's other option (label counts only if added after the head commit's date): a commit's date is written by whoever makes the commit, so it can be set to any time.
+
+### Finding 2: the `pull_request_target` fetch had no credentials
+
+The fetch of `refs/pull/N/head` now passes the run's read-only token for that one command (`git -c http.https://github.com/.extraheader=AUTHORIZATION: basic ...`), as `actions/checkout` does, so it works on a private repository too; the checkout still keeps no token. The repository is public today (`gh repo view`: PUBLIC).
+
+### Proof
+
+- AC1 15 of 15, AC2 9 of 9, AC3 13 of 13 locally (Git Bash, Python 3.11; `C:\Work\javapoc1.8-programme\.prime\tmp\SBM-14\run_ac.sh`); the workflow parses as YAML with jobs `agreement` and `existing-tests`.
+- Scratch check of the agreement step, `C:\Work\javapoc1.8-programme\.prime\tmp\SBM-14\agreement_check.sh` (runs the step's own script from the workflow with a fake `gh`; 7 cases: labelled by a person on the head, by a bot, no label, push after the label, reopened with the label, stale run after a push, label removed since the event). New workflow 7 of 7 (`agreement-new.txt`).
+- Sensitivity: the same check on the workflow at c5298af fails 3 of 7 (`agreement-old.txt`): push after the label, reopened with the label and a stale run all count as agreed there, which is the reviewer's finding.
+- Pipeline on the new commit: see the pull request's checks; run links in the done comment.
+
+### Gaps
+
+- The label removal, the stale-run check and the authenticated fetch run only on GitHub, and the `pull_request_target` path only after merge; what is shown here is the step's script on a fake `gh`. Verify can show it on a throwaway pull request: a person labels a changed assertion (green), then a push (label removed, red).
+- In a pull request from a fork, the `pull_request` run's token is read-only and cannot remove the label; it still does not count it on a push, and once the guard is on `main` the `pull_request_target` run removes it.

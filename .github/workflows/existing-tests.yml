@@ -10,8 +10,12 @@ name: existing-tests
 #   itself or to this workflow as needing the same agreement;
 # - the pull_request_target run takes this workflow from the base branch too, so editing or deleting this file
 #   in a pull request does not change that run. It reads the pull request's files with git only and never runs
-#   or builds them, and its token is read-only.
+#   or builds them.
 # The pull_request run covers the pull request that brings the guard in, before the base has it.
+#
+# Agreement covers the commit it was given on, not later pushes (second blind review of SBM-14): a push removes
+# the label, so a person adds it again for the new commit, and a run whose commit is no longer the pull
+# request's head never counts the label.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
@@ -20,8 +24,6 @@ on:
 
 permissions:
   contents: read
-  issues: read
-  pull-requests: read
 
 concurrency:
   group: existing-tests-${{ github.event_name }}-${{ github.event.pull_request.number }}
@@ -32,48 +34,86 @@ defaults:
     shell: bash
 
 jobs:
-  existing-tests:
+  # The only job with a write token, used for one thing: taking the label off after a push. It checks nothing
+  # out and runs no code from the pull request.
+  agreement:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    outputs:
+      agreed: ${{ steps.agreement.outputs.agreed }}
     steps:
-      # pull_request: the merge of the pull request into its base. pull_request_target: the base branch.
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      # Agreement counts only when the label's last "labeled" event was by a person's account (type User),
-      # not a bot or the Actions token.
-      - name: Has a person agreed (label existing-tests-change-agreed)
+      # Agreement counts only when the label is on the pull request now, the run's commit is still its head,
+      # no push came after the label, and the label's last "labeled" event was by a person's account
+      # (type User), not a bot or the Actions token.
+      - name: Has a person agreed to this commit (label existing-tests-change-agreed)
         id: agreement
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-          HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'existing-tests-change-agreed') }}
+          ACTION: ${{ github.event.action }}
+          RUN_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
+          label=existing-tests-change-agreed
           agreed=false
-          if [ "$HAS_LABEL" = true ]; then
+          has_label="$(gh api "repos/$REPO/issues/$PR/labels" --jq "[.[].name] | index(\"$label\") != null")"
+          head_now="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)"
+          if [ "$has_label" != true ]; then
+            echo "no label $label on the pull request"
+          elif [ "$ACTION" = synchronize ] || [ "$ACTION" = reopened ]; then
+            echo "new commits since the label was added: agreement covers only the commit it was given on"
+            if gh api -X DELETE "repos/$REPO/issues/$PR/labels/$label" > /dev/null 2>&1; then
+              echo "label $label removed; a person adds it again to agree to $RUN_HEAD"
+            else
+              echo "could not remove label $label (read-only token); not counted on this run"
+            fi
+          elif [ "$head_now" != "$RUN_HEAD" ]; then
+            echo "this run's commit $RUN_HEAD is no longer the pull request's head $head_now; label not counted"
+          else
             who="$(gh api --paginate "repos/$REPO/issues/$PR/events" \
-              --jq '.[] | select(.event == "labeled" and .label.name == "existing-tests-change-agreed") | "\(.actor.login) \(.actor.type)"' | tail -1)"
-            echo "label existing-tests-change-agreed last added by: ${who:-unknown}"
+              --jq ".[] | select(.event == \"labeled\" and .label.name == \"$label\") | \"\(.actor.login) \(.actor.type)\"" | tail -1)"
+            echo "label $label last added by: ${who:-unknown}"
             case "$who" in
               *" User") agreed=true ;;
               *) echo "not added by a person's account, so not counted as agreement" ;;
             esac
           fi
           echo "agreed=$agreed" >> "$GITHUB_OUTPUT"
+
+  existing-tests:
+    needs: agreement
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      # pull_request: the merge of the pull request into its base. pull_request_target: the base branch.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       # The merge-base of the base's tip and the pull request: a test changed on the base since the branch
       # began is not blamed on the pull request.
       - name: Existing tests unchanged, or a person agreed
         env:
+          GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
           PR: ${{ github.event.pull_request.number }}
-          AGREED: ${{ steps.agreement.outputs.agreed }}
+          RUN_HEAD: ${{ github.event.pull_request.head.sha }}
+          AGREED: ${{ needs.agreement.outputs.agreed }}
         run: |
           script=.github/acceptance/SBM-14/existing_tests_guard.py
           if [ "$EVENT" = pull_request_target ]; then
-            git fetch -q origin "+refs/pull/$PR/head:refs/remotes/pr/head"
-            head=refs/remotes/pr/head
+            # The checkout keeps no token, so the fetch passes the read-only one for this command only (needed
+            # on a private repository). The pull request's commit is read with git, never checked out or run.
+            auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+              fetch -q origin "+refs/pull/$PR/head:refs/remotes/pr/head"
+            head="$RUN_HEAD"
+            git cat-file -e "$head^{commit}"
             base="$(git merge-base HEAD "$head")"
           else
             head=HEAD
