@@ -13,9 +13,17 @@ name: existing-tests
 #   or builds them.
 # The pull_request run covers the pull request that brings the guard in, before the base has it.
 #
-# Agreement covers the commit it was given on, not later pushes (second blind review of SBM-14): a push removes
-# the label, so a person adds it again for the new commit, and a run whose commit is no longer the pull
-# request's head never counts the label.
+# Agreement covers the commit it was given on, not later pushes (second and third blind reviews of SBM-14). The
+# label counts only if a person added it after the pull request's head became this commit, by GitHub's own
+# clock: its last "labeled" event must be later than this workflow's latest opened, synchronize or reopened run
+# for the pull request, and that run must be for the head commit. Nothing is removed, so a cancelled run or a
+# read-only token (a fork) cannot leave an old label counting; after a push a person takes the label off and
+# adds it again to agree to the new commit.
+#
+# run-name carries the action, the pull request and its head commit, so the agreement step can find that run
+# (a run's own record has no action, and a pull_request_target run's head_sha is the base branch's). On a
+# pull_request_target run the name comes from the base branch's workflow, so a pull request cannot forge it.
+run-name: existing-tests ${{ github.event.action }} pr ${{ github.event.pull_request.number }} ${{ github.event.pull_request.head.sha }}
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
@@ -34,53 +42,66 @@ defaults:
     shell: bash
 
 jobs:
-  # The only job with a write token, used for one thing: taking the label off after a push. It checks nothing
-  # out and runs no code from the pull request.
+  # Decides agreement with read-only access. It checks nothing out and runs no code from the pull request.
   agreement:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      issues: write
-      pull-requests: write
+      actions: read
+      issues: read
+      pull-requests: read
     outputs:
       agreed: ${{ steps.agreement.outputs.agreed }}
     steps:
-      # Agreement counts only when the label is on the pull request now, the run's commit is still its head,
-      # no push came after the label, and the label's last "labeled" event was by a person's account
-      # (type User), not a bot or the Actions token.
+      # Agreement counts only when: the label is on the pull request now; the run's commit is still its head;
+      # this workflow's latest opened, synchronize or reopened run for the pull request (of this run's event
+      # kind) is for that commit, so no push came after it unseen (a push with [skip ci] makes no run); the
+      # label's last "labeled" event is later than that run, by GitHub's timestamps, so it was added after the
+      # head became this commit; and that event was by a person's account (type User), not a bot or the
+      # Actions token.
       - name: Has a person agreed to this commit (label existing-tests-change-agreed)
         id: agreement
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-          ACTION: ${{ github.event.action }}
+          PR_CREATED: ${{ github.event.pull_request.created_at }}
+          EVENT: ${{ github.event_name }}
           RUN_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           label=existing-tests-change-agreed
           agreed=false
           has_label="$(gh api "repos/$REPO/issues/$PR/labels" --jq "[.[].name] | index(\"$label\") != null")"
           head_now="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)"
+          # "<created_at> <head sha>" of the latest run that saw the head change.
+          pushed="$(gh api --paginate \
+            "repos/$REPO/actions/workflows/existing-tests.yml/runs?event=$EVENT&created=%3E%3D$PR_CREATED&per_page=100" \
+            --jq ".workflow_runs[] | select(.display_title | test(\"^existing-tests (opened|synchronize|reopened) pr $PR \")) | \"\(.created_at) \(.display_title | split(\" \") | last)\"" \
+            | sort | tail -1)"
+          pushed_at="${pushed%% *}"
+          pushed_sha="${pushed##* }"
+          labeled="$(gh api --paginate "repos/$REPO/issues/$PR/events" \
+            --jq ".[] | select(.event == \"labeled\" and .label.name == \"$label\") | \"\(.created_at) \(.actor.login) \(.actor.type)\"" | tail -1)"
+          labeled_at="${labeled%% *}"
+          echo "head now: $head_now; this run's commit: $RUN_HEAD"
+          echo "head last set: ${pushed:-no run found}"
+          echo "label $label last added: ${labeled:-never}"
           if [ "$has_label" != true ]; then
             echo "no label $label on the pull request"
-          elif [ "$ACTION" = synchronize ] || [ "$ACTION" = reopened ]; then
-            echo "new commits since the label was added: agreement covers only the commit it was given on"
-            if gh api -X DELETE "repos/$REPO/issues/$PR/labels/$label" > /dev/null 2>&1; then
-              echo "label $label removed; a person adds it again to agree to $RUN_HEAD"
-            else
-              echo "could not remove label $label (read-only token); not counted on this run"
-            fi
           elif [ "$head_now" != "$RUN_HEAD" ]; then
-            echo "this run's commit $RUN_HEAD is no longer the pull request's head $head_now; label not counted"
+            echo "this run's commit is no longer the pull request's head; label not counted"
+          elif [ -z "$pushed" ] || [ "$pushed_sha" != "$RUN_HEAD" ]; then
+            echo "no run of this workflow saw the head become $RUN_HEAD; label not counted"
+          elif [ -z "$labeled_at" ] || ! [[ "$labeled_at" > "$pushed_at" ]]; then
+            echo "the label was added before the head became $RUN_HEAD; agreement covers only the commit it was given on."
+            echo "A person takes the label off and adds it again to agree to this commit."
           else
-            who="$(gh api --paginate "repos/$REPO/issues/$PR/events" \
-              --jq ".[] | select(.event == \"labeled\" and .label.name == \"$label\") | \"\(.actor.login) \(.actor.type)\"" | tail -1)"
-            echo "label $label last added by: ${who:-unknown}"
-            case "$who" in
+            case "$labeled" in
               *" User") agreed=true ;;
               *) echo "not added by a person's account, so not counted as agreement" ;;
             esac
           fi
+          echo "agreed=$agreed"
           echo "agreed=$agreed" >> "$GITHUB_OUTPUT"
 
   existing-tests:

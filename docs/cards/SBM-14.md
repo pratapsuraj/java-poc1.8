@@ -265,4 +265,37 @@ The fetch of `refs/pull/N/head` now passes the run's read-only token for that on
 ### Gaps
 
 - The label removal, the stale-run check and the authenticated fetch run only on GitHub, and the `pull_request_target` path only after merge; what is shown here is the step's script on a fake `gh`. Verify can show it on a throwaway pull request: a person labels a changed assertion (green), then a push (label removed, red).
-- In a pull request from a fork, the `pull_request` run's token is read-only and cannot remove the label; it still does not count it on a push, and once the guard is on `main` the `pull_request_target` run removes it.
+- In a pull request from a fork, the `pull_request` run's token is read-only and cannot remove the label; it still does not count it on a push, and once the guard is on `main` the `pull_request_target` run removes it. (Superseded by the section below: nothing is removed any more.)
+
+## Build (after third blind review), the card lead, 2026-12-01
+
+The third blind review (comment on the card, 2026-12-01 04:27) sent the card back with three findings. All three fixed; the acceptance tests are unchanged since aceb2b1 (`git diff --stat aceb2b1 HEAD` on the four scripts and the fixtures: empty).
+
+### Finding 1: agreement could still outlive its commit (removal could be cancelled, or fail on a fork)
+
+The label is no longer removed. It counts only if a person added it after the pull request's head became the run's commit, by GitHub's own clock, as the reviewer proposed:
+
+- `run-name` now carries the action, the pull request and its head commit (`existing-tests <action> pr <N> <sha>`), so the agreement step can list this workflow's runs and find the latest `opened`, `synchronize` or `reopened` run for the pull request (of the run's own event kind). A run's record has no action field, and a `pull_request_target` run's `head_sha` is the base branch's, hence the name. On `pull_request_target` the name comes from the base branch's workflow, so a pull request cannot forge it.
+- Agreement needs: the label on now; the run's commit still the head; that latest run is for the head commit (so a push that made no run, `[skip ci]`, is not missed); the label's last `labeled` event later than that run's `created_at` (both GitHub timestamps; a commit's own date is not used, since its author sets it); that event by a `User` account.
+- A cancelled run still has its record and its time, so the cancel race in the finding no longer matters; with nothing removed, a fork's read-only token no longer matters either. The agreement job is now read-only (`actions`, `issues`, `pull-requests`, `contents`: read).
+- After a push, a person takes the label off and adds it again; the run says so.
+
+### Finding 2: non-UTF-8 bytes read as equal
+
+`git()` decodes with `surrogateescape` instead of `replace`, so two different bytes that are not UTF-8 stay different; the summary prints with `backslashreplace` so such text cannot stop the guard.
+
+### Finding 3: non-ASCII test paths were never guarded
+
+`ls-tree` and `diff --name-status` now run with `-z` and are split on NUL, so a path is never quoted (`core.quotePath`) and a test file such as `CaféTest.java` is read.
+
+### Proof
+
+- AC1 15 of 15, AC2 9 of 9, AC3 13 of 13 locally (Git Bash, Python 3.11; `C:\Work\javapoc1.8-programme\.prime\tmp\SBM-14\run_ac.sh`); the workflow parses with jobs `agreement` and `existing-tests`; the guard on this branch against `fef951a` (merge-base with `main`): `ok existing tests: 81 on base, 0 changed, 0 removed, 0 ignored`.
+- Agreement step, `C:\Work\javapoc1.8-programme\.prime\tmp\SBM-14\agreement_check3.sh` (the step's own script with a fake `gh`; 12 cases: labelled after the push, by a bot, no label, push after the label with its run cancelled, the same on a fork, reopened after the label, stale run, label removed, push with no run, force push back to an older commit, label added again after a push, label in the same second as the push). New workflow 12 of 12 (`agreement3-new.txt`). Sensitivity: the workflow at 2bfc4e1 fails 5 of 12 (`agreement3-old.txt`): the cancelled-run case (the reviewer's), reopened, no-run push, force push back and same-second all count as agreed there.
+- Guard, `C:\Work\javapoc1.8-programme\.prime\tmp\SBM-14\review3_guard_check.sh` (non-ASCII path with a changed test, a change between two non-UTF-8 bytes, an unchanged non-UTF-8 test, an ASCII change): new guard 4 of 4 (`review3-new.txt`); the guard at 2bfc4e1 fails 2 of 4 (`review3-old.txt`): the non-ASCII file is not seen (`0 on base`) and the byte change passes.
+- Pipeline on the new commit: see the pull request's checks; run links in the done comment.
+
+### Gaps
+
+- The runs listing, the timestamps and `run-name` are shown only on a fake `gh`; on GitHub they run on this pull request's `pull_request` runs, and the `pull_request_target` path only after merge. Verify can show it on a throwaway pull request: a person labels a changed assertion (green), then a push (red until a person removes and adds the label again).
+- A push whose commit message holds `[skip ci]` makes no run of this workflow at all, so the check is missing rather than red; whether a missing check blocks merging is the repository's branch protection, outside this card.

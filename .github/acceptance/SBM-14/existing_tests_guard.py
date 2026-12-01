@@ -44,7 +44,15 @@ def git(*args):
     res = subprocess.run(["git", "-C", REPO, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if res.returncode != 0:
         raise RuntimeError("git %s: %s" % (" ".join(args), res.stderr.decode("utf-8", "replace").strip()))
-    return res.stdout.decode("utf-8", "replace")
+    # surrogateescape, not replace: bytes that are not UTF-8 keep their identity, so two different such bytes
+    # never read as the same character, and a path read this way names the same file when passed back to git
+    # (third blind review of SBM-14).
+    return res.stdout.decode("utf-8", "surrogateescape")
+
+
+def git_z(*args):
+    """git output split on NUL (-z), so paths come raw, never quoted (core.quotePath) or escaped."""
+    return [p for p in git(*args).split("\0") if p]
 
 
 def strip(src):
@@ -284,12 +292,14 @@ def main():
     a = ap.parse_args()
     global REPO
     REPO = a.repo
+    # A path or text that is not UTF-8 is printed escaped rather than stopping the guard.
+    sys.stdout.reconfigure(errors="backslashreplace")
     try:
-        base_files = [p for p in git("ls-tree", "-r", "--name-only", a.base).splitlines() if TEST_FILE.search(p)]
+        base_files = [p for p in git_z("ls-tree", "-r", "-z", "--name-only", a.base) if TEST_FILE.search(p)]
         changed_base, changed_head, guard_changed = [], [], []
-        for line in git("diff", "--name-status", "--no-renames", a.base, a.head).splitlines():
-            parts = line.split("\t")
-            status, path = parts[0], parts[-1]
+        # With --no-renames and -z each entry is a status then one path, each ending in NUL.
+        entries = git_z("diff", "--name-status", "-z", "--no-renames", a.base, a.head)
+        for status, path in zip(entries[0::2], entries[1::2]):
             if path in GUARD_FILES and status != "A":
                 guard_changed.append(path)
             if not TEST_FILE.search(path):
